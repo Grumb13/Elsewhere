@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")/.."
-cache=$(cd ../../_tools-cache && pwd)
+cache=$(cd ../../../Tools && pwd)
 export RUSTUP_HOME="$cache/sdks/rustup" CARGO_HOME="$cache/caches/cargo"
 export PATH="$CARGO_HOME/bin:$PATH"
 ndk=${ANDROID_NDK_HOME:-${ANDROID_HOME:?}/ndk/28.2.13676358}

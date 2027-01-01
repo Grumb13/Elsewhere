@@ -17,7 +17,7 @@ Base v2.0.0, experiment/rust. No release .so. Android API 29+, arm64-v8a and x86
 Run from the lab worktree with `source ../env.sh` in Bash. `native/build.sh` expects the shared Rust targets aarch64-linux-android and x86_64-linux-android plus NDK 28.2.13676358. The local offline workaround needs the Maven mirror and init script in the shared cache (not committed):
 
 ```bash
-./gradlew --offline -I ../../_tools-cache/caches/elsewhere-offline.init.gradle --max-workers=3 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease -PsignReleaseWithDebug=true
+./gradlew --offline -I ../../../Tools/caches/elsewhere-offline.init.gradle --max-workers=3 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease -PsignReleaseWithDebug=true
 ```
 
 Install both debug APKs on the emulator, turn off the bubble before instrumentation, then run in its Android shell:

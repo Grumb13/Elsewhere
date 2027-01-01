@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")/.."
-if [[ -d ../../_tools-cache/sdks/rustup ]]; then
-    export RUSTUP_HOME="${RUSTUP_HOME:-$PWD/../../_tools-cache/sdks/rustup}"
-    export CARGO_HOME="${CARGO_HOME:-$PWD/../../_tools-cache/caches/cargo}"
+if [[ -d ../../../Tools/sdks/rustup ]]; then
+    export RUSTUP_HOME="${RUSTUP_HOME:-$PWD/../../../Tools/sdks/rustup}"
+    export CARGO_HOME="${CARGO_HOME:-$PWD/../../../Tools/caches/cargo}"
 fi
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 ndk=${ANDROID_NDK_HOME:-${ANDROID_HOME:?}/ndk/28.2.13676358}
