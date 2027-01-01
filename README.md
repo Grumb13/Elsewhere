@@ -51,7 +51,7 @@ Frame-rate limits use Android's Game Mode on Android 13 and later. They only app
 ## Getting started
 
 1. Install [Shizuku](https://shizuku.rikka.app/) and [start it](https://shizuku.rikka.app/guide/setup/). On Android 11 and later, you can use wireless debugging. On Android 10 without root, you'll need a computer.
-2. Install one APK from [GitHub Releases](https://github.com/Grumb13/Elsewhere/releases). Choose `64bit-most-phones.apk` for almost every phone. Choose `old-32bit-phones.apk` only for 32-bit Android (it has no Rust library). Both update the same app. Each APK has its own `.sha256` checksum.
+2. Install one APK from [GitHub Releases](https://github.com/Grumb13/Elsewhere/releases). From 2.2.0, choose `-arm64.apk` for 64-bit Android (ARM64 or x86_64) or `-arm32.apk` for 32-bit Android (no native libraries). Both update the same app. Each APK has its own `.sha256` checksum.
 3. Open Elsewhere and approve the Shizuku request. Elsewhere uses Shizuku to enable **Draw over other apps**. Check **Home** for Shizuku, Permission and Overlay.
 4. Swipe in from the edge. If the handle is in the way, hold and drag it when unlocked, or move it to the other side in **Appearance**. You can also change the colors, theme and transparency there.
 
@@ -81,7 +81,7 @@ I'd love as much feedback as I can get. What do you use Elsewhere for? Which app
 
 Even if a bug only happened once, tell me which app you were using, what you did just before it happened and roughly when. If you're comfortable sharing a log, use **Logs → Export** soon afterwards and attach it to the report.
 
-**Read the log before posting it publicly.** Elsewhere doesn't request internet access or send telemetry. Exported logs name the apps you used in the bubble. Tap positions are off by default. If you enabled **Log tap positions**, turn it off before exporting so the file leaves them out. Check the first few lines to confirm.
+**Read the log before posting it publicly.** Elsewhere doesn't request internet access or send telemetry. Exported logs name the apps you used in the bubble. **Log tap positions** is off by default and requires confirmation because coordinates can reveal a PIN or password entered inside the bubble. Turn it off before exporting to omit positions. Check the first few lines to confirm. Previously exported files are unchanged.
 
 ---
 
