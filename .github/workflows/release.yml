@@ -110,15 +110,15 @@ jobs:
             VERSION="snapshot-$(git rev-parse --short HEAD)"
           fi
           mkdir -p release-assets
-          cp app/build/outputs/apk/release/app-release.apk "release-assets/Elsewhere-${VERSION}.apk"
-          cp app/build/outputs/mapping/release/mapping.txt "release-assets/Elsewhere-${VERSION}-mapping.txt"
-          cp app/build/outputs/apk/compat/app-compat.apk "release-assets/Elsewhere-${VERSION}-compat.apk"
-          cp app/build/outputs/mapping/compat/mapping.txt "release-assets/Elsewhere-${VERSION}-compat-mapping.txt"
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/Elsewhere-${VERSION}-64bit-most-phones.apk"
+          cp app/build/outputs/mapping/release/mapping.txt "release-assets/Elsewhere-${VERSION}-64bit-most-phones-mapping.txt"
+          cp app/build/outputs/apk/compat/app-compat.apk "release-assets/Elsewhere-${VERSION}-old-32bit-phones.apk"
+          cp app/build/outputs/mapping/compat/mapping.txt "release-assets/Elsewhere-${VERSION}-old-32bit-phones-mapping.txt"
           for abi in arm64-v8a x86_64; do
-            unzip -tq "release-assets/Elsewhere-${VERSION}.apk" "lib/$abi/libelsewhere_reader.so"
+            unzip -tq "release-assets/Elsewhere-${VERSION}-64bit-most-phones.apk" "lib/$abi/libelsewhere_reader.so"
           done
-          if unzip -Z1 "release-assets/Elsewhere-${VERSION}-compat.apk" | grep '^lib/'; then
-            echo '::error::Compat must not require native libraries.'
+          if unzip -Z1 "release-assets/Elsewhere-${VERSION}-old-32bit-phones.apk" | grep '^lib/'; then
+            echo '::error::The 32-bit APK must not require native libraries.'
             exit 1
           fi
           cd release-assets

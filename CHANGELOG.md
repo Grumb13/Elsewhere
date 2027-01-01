@@ -4,7 +4,7 @@ All notable changes to **Elsewhere** (formerly Hinter) are documented in this fi
 
 ## [2.1.0] (114) — 2027-01-01
 
-- **Two APKs:** use the standard build on 64-bit ARM or x86 Android, or `-compat.apk` for the Kotlin reader and TextureView without native libraries. Both use the same Elsewhere app ID.
+- **Two APKs:** `64bit-most-phones.apk` for 64-bit ARM or x86 Android, and `old-32bit-phones.apk` with the Kotlin reader and TextureView, without native libraries. Both use the same Elsewhere app ID.
 - **Hybrid rendering:** on Android 13 and later, the standard build can show a resting panel directly on a surface and switch rendering paths during motion. Hidden displays use a native reader when available.
 - **Navigation:** Home, Appearance, Performance, Behavior and Settings now share one window with the navigation bar. Selected controls use glowing outlines in the theme accent.
 - **Customization:** reorder apps by dragging, adjust handle position in Appearance and find OLED burn-in protection in Settings.

@@ -51,7 +51,7 @@ Frame-rate limits use Android's Game Mode on Android 13 and later. They only app
 ## Getting started
 
 1. Install [Shizuku](https://shizuku.rikka.app/) and [start it](https://shizuku.rikka.app/guide/setup/). On Android 11 and later, you can use wireless debugging. On Android 10 without root, you'll need a computer.
-2. Install one APK from [GitHub Releases](https://github.com/Grumb13/Elsewhere/releases). From 2.1.0, choose the standard APK for 64-bit ARM or x86 Android. For 32-bit Android, choose `-compat.apk` (no Rust library). Both update the same app. Each APK has its own `.sha256` checksum.
+2. Install one APK from [GitHub Releases](https://github.com/Grumb13/Elsewhere/releases). Choose `64bit-most-phones.apk` for almost every phone. Choose `old-32bit-phones.apk` only for 32-bit Android (it has no Rust library). Both update the same app. Each APK has its own `.sha256` checksum.
 3. Open Elsewhere and approve the Shizuku request. Elsewhere uses Shizuku to enable **Draw over other apps**. Check **Home** for Shizuku, Permission and Overlay.
 4. Swipe in from the edge. If the handle is in the way, hold and drag it when unlocked, or move it to the other side in **Appearance**. You can also change the colors, theme and transparency there.
 
