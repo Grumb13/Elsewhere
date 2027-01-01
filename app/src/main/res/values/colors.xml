@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- "Graphite" palette (dark, grey, black), light theme. Dark values live in values-night/colors.xml. -->
+<!-- Refined: system theme, independent of the floating panel. -->
 <resources>
     <color name="ink">#FF0E0F12</color>
     <color name="white">#FFFFFFFF</color>
 
-    <color name="background">#FFF1F2F4</color>
-    <color name="surface">#FFFFFFFF</color>
-    <color name="surface2">#FFE3E4E8</color>
-    <color name="on_surface">#FF16171B</color>
-    <color name="muted">#FF5F626B</color>
-    <color name="accent">#FF2E3036</color>
-    <color name="on_accent">#FFFFFFFF</color>
-    <color name="live">#FF1F7A54</color>
+    <color name="background">#F5F5F7</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface2">#EBEBEF</color>
+    <color name="on_surface">#19191D</color>
+    <color name="muted">#585860</color>
+    <color name="accent">#286448</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="live">#286448</color>
     <!-- The Status page's ring round an app with a frame-rate limit. -->
-    <color name="status_capped">#FFB7791F</color>
+    <color name="status_capped">#805000</color>
     <color name="emerald_container">#261F7A54</color>
     <color name="emerald_track">#FFCFD6D2</color>
     <color name="scrim">#99000000</color>
@@ -30,6 +30,12 @@
     <color name="dock_bar">#FF121316</color>
 
     <!-- Light mode navigation dock; dark variant lives in values-night/colors.xml. -->
-    <color name="glass_nav_content">#FF565A62</color>
+    <color name="glass_nav_content">#585860</color>
     <color name="glass_nav_ripple">#1F000000</color>
+    <color name="section_edge">#DEDEE3</color>
+    <color name="active_fill">#E3E3E8</color>
+    <color name="bubble_active_surface">#FFFFFF</color>
+    <color name="switch_idle">#686871</color>
+    <color name="switch_idle_thumb">#FFFFFF</color>
+    <color name="slider_rail">#CCCCD2</color>
 </resources>

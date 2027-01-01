@@ -40,22 +40,17 @@ import dev.grumb13.hinter.services.ExtendService
 import rikka.shizuku.Shizuku
 
 private const val CARD_DISABLED_ALPHA = 0.45f
-private const val BUBBLE_FRAME_RADIUS_DP = 24f
-private const val BUBBLE_FRAME_INSET_DP = 6f
-private const val TILE_GAP_DP = 4
 private const val TILE_ICON_PX = 34
 private const val TILE_LABEL_NARROW_SP = 15f
 private const val TILE_LABEL_SP = 17f
 private const val TILE_LIMIT_SP = 13f
-private const val TILE_FPS_NARROW_SP = 26f
-private const val TILE_FPS_SP = 32f
+private const val TILE_FPS_NARROW_SP = 18f
+private const val TILE_FPS_SP = 22f
 private const val TILE_SIDE_PAD_NARROW_PX = 12
 private const val TILE_SIDE_PAD_PX = 16
 private const val TILE_TOP_PAD_PX = 18
 private const val TILE_BOTTOM_PAD_PX = 16
 private const val TILE_RING_PX = 46
-private const val TILE_LABEL_TOP_PX = 14
-private const val TILE_FPS_TOP_PX = 18
 private const val FPS_UNIT_SCALE = 0.45f
 private const val TURN_OFF_REFRESH_MS = 300L
 private const val NOTIFICATION_API_LEVEL = 33
@@ -141,6 +136,9 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         val card = view.findViewById<MaterialCardView>(R.id.bubbleCard)
         val switch = view.findViewById<MaterialSwitch>(R.id.bubbleSwitch)
         // The switch only shows the real state, so a cancelled "Turn off?" leaves it on.
+        view.findViewById<View>(R.id.addApp).setOnClickListener {
+            ExtendService.instance?.controller?.takeIf { it.canAddFromHome }?.onPlusTap()
+        }
         card.setOnClickListener { onSwitch(!switch.isChecked) }
         view.findViewById<View>(R.id.setupSummary).setOnClickListener {
             setupOpen = !setupOpen
@@ -222,14 +220,16 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         refreshSetupFold(root, allowed && overlayOk)
     }
 
-    /** Another theme: the cards get its colour, and the tiles are built again. */
+    /** Apply system colours once per view or palette change. */
     private fun showGlow(root: View) {
-        val now = Glow.of(requireContext(), prefs.look)
+        val now = Glow.of(requireContext())
         if (now == glow) return
         glow = now
         runningRows.clear()
         runningShown = null
         switchShown = null
+        root.findViewById<View>(R.id.emptyGroup).background = now.section(root.context)
+        root.findViewById<View>(R.id.runningList).background = now.section(root.context)
         root.findViewById<LinearLayout>(R.id.setupRows).apply {
             dividerDrawable = now.divider()
             showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
@@ -252,14 +252,17 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         val switch = root.findViewById<MaterialSwitch>(R.id.bubbleSwitch)
         switch.isChecked = on
         val glow = glow ?: return
+        root.findViewById<TextView>(R.id.bubbleHint).setText(when {
+            !ready -> R.string.bubble_setup_hint
+            on -> R.string.bubble_on_hint
+            else -> R.string.bubble_off_hint
+        })
         if (switchShown == on) return
         switchShown = on
         glow.tint(switch)
-        root.findViewById<View>(R.id.bubbleFill).background =
-            glow.frame(ctx, BUBBLE_FRAME_RADIUS_DP, BUBBLE_FRAME_INSET_DP, BUBBLE_FRAME_INSET_DP, active = on)
-        root.findViewById<TextView>(R.id.bubbleTitle).apply {
-            if (on) setTextColor(glow.base) else shellTextColors().first?.let { setTextColor(it) }
-        }
+        root.findViewById<MaterialCardView>(R.id.bubbleCard).setCardBackgroundColor(
+            if (on) ctx.getColor(R.color.bubble_active_surface) else glow.surface
+        )
     }
 
     /** One tile per app with what it draws now, or a line that says why there are none. */
@@ -279,17 +282,20 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
 
     private fun updateRunningHeader(root: View, apps: List<StatusApp>, on: Boolean, ready: Boolean) {
         root.findViewById<View>(R.id.runningGroup).visibility = if (ready) View.VISIBLE else View.GONE
-        root.findViewById<TextView>(R.id.runningTitle).setText(when {
-            !on -> R.string.main_running_off
-            apps.isEmpty() -> R.string.main_running_none
-            else -> R.string.main_running_title
-        })
+        root.findViewById<TextView>(R.id.runningTitle).text = if (apps.isEmpty()) {
+            getString(R.string.main_running_title)
+        } else getString(R.string.running_count, apps.size)
+        val canAdd = on && ExtendService.instance?.controller?.canAddFromHome == true
+        root.findViewById<View>(R.id.addApp).visibility = if (canAdd) View.VISIBLE else View.GONE
         root.findViewById<View>(R.id.runningList).visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        root.findViewById<View>(R.id.emptyGroup).visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
+        root.findViewById<TextView>(R.id.emptyTitle).setText(
+            if (on) R.string.main_running_none else R.string.main_running_off
+        )
         root.findViewById<TextView>(R.id.runningEmpty).apply {
-            visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
             setText(when {
                 !on -> R.string.main_bubble_off
-                ExtendService.instance == null || ExtendService.svc == null -> R.string.main_bubble_starting
+                !canAdd -> R.string.main_bubble_starting
                 else -> R.string.main_bubble_empty
             })
         }
@@ -299,18 +305,11 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         list.removeAllViews()
         runningRows.clear()
         val (primary, secondary) = shellTextColors()
-        // Side by side; under each other when large text would not fit.
-        val stacked = resources.configuration.fontScale >= STACK_FONT_SCALE && apps.size > 1
-        list.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        val gap = (TILE_GAP_DP * resources.displayMetrics.density).toInt()
-        apps.forEachIndexed { i, app ->
-            val row = runningRow(app, apps.size, stacked, primary, secondary)
+        list.orientation = LinearLayout.VERTICAL
+        apps.forEach { app ->
+            val row = runningRow(app, primary, secondary)
             runningRows[app.pkg] = row
-            val match = LinearLayout.LayoutParams.MATCH_PARENT
-            val lp = if (stacked) LinearLayout.LayoutParams(match, LinearLayout.LayoutParams.WRAP_CONTENT)
-            else LinearLayout.LayoutParams(0, match, 1f)
-            if (i > 0) { if (stacked) lp.topMargin = gap else lp.marginStart = gap }
-            list.addView(row.root, lp)
+            list.addView(row.root, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
     }
 
@@ -341,11 +340,12 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     }
 
     private fun runningRow(
-        app: StatusApp, n: Int, stacked: Boolean, primary: ColorStateList?, secondary: ColorStateList?
+        app: StatusApp, primary: ColorStateList?, secondary: ColorStateList?
     ): RunningRow {
         val ctx = requireContext()
         val density = resources.displayMetrics.density
-        val narrow = n > 2 && !stacked
+        val narrow = resources.configuration.fontScale >= STACK_FONT_SCALE ||
+            resources.configuration.screenWidthDp < COMPACT_WIDTH_DP
         val ringBg = GradientDrawable().apply { shape = GradientDrawable.OVAL }
         val ring = buildRunningRing(ctx, app, ringBg, density)
         val label = buildTileLabel(ctx, narrow, primary)
@@ -399,15 +399,20 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     ): LinearLayout {
         fun px(dp: Int) = (dp * density).toInt()
         return LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             val side = px(if (narrow) TILE_SIDE_PAD_NARROW_PX else TILE_SIDE_PAD_PX)
             setPadding(side, px(TILE_TOP_PAD_PX), side, px(TILE_BOTTOM_PAD_PX))
             val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
-            val match = LinearLayout.LayoutParams.MATCH_PARENT
             addView(views.ring, LinearLayout.LayoutParams(px(TILE_RING_PX), px(TILE_RING_PX)))
-            addView(views.label, LinearLayout.LayoutParams(match, wrap).apply { topMargin = px(TILE_LABEL_TOP_PX) })
-            addView(views.limit, LinearLayout.LayoutParams(match, wrap).apply { topMargin = px(2) })
-            addView(views.fps, LinearLayout.LayoutParams(match, wrap).apply { topMargin = px(TILE_FPS_TOP_PX) })
+            val details = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(views.label)
+                addView(views.limit)
+                if (narrow) addView(views.fps)
+            }
+            addView(details, LinearLayout.LayoutParams(0, wrap, 1f).apply { marginStart = side })
+            if (!narrow) addView(views.fps, LinearLayout.LayoutParams(wrap, wrap))
             // TalkBack reads the tile as one line: "Souls, 30 fps, Limit 30 fps".
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             isScreenReaderFocusable = true
@@ -592,7 +597,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
 
     private companion object {
         const val KEY_SETUP_OPEN = "setupOpen"
-        /** From this text size on the app tiles stand under each other. */
+        const val COMPACT_WIDTH_DP = 360
         const val STACK_FONT_SCALE = 1.3f
     }
 }

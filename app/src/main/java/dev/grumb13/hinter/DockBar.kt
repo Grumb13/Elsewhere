@@ -17,13 +17,13 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import kotlin.math.ceil
 
 private const val MARK_RADIUS_DP = 14f
-private const val MARK_HALF_WIDTH_DP = 25
-private const val MARK_HALF_HEIGHT_DP = 16
+private const val MARK_HALF_WIDTH_DP = 22
+private const val MARK_HALF_HEIGHT_DP = 13
 
 /**
  * The bottom menu with the same gap between all names. Material gives every item the same
  * width, so long names nearly touched while short ones stood far apart.
- * The marked item shines in the theme's colour ([shine]).
+ * The marked item uses the active fill ([shine]).
  */
 class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     BottomNavigationView(context, attrs) {
@@ -38,8 +38,8 @@ class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     fun shine(glow: Glow) {
         elevation = 0f
-        background = glow.dock()
-        mark = glow.frame(context, MARK_RADIUS_DP, 0f, 0f)
+        background = glow.dock(context)
+        mark = glow.selection(context, MARK_RADIUS_DP)
         glow.marked(ContextCompat.getColor(context, R.color.glass_nav_content)).let {
             itemIconTintList = it
             itemTextColor = it
@@ -47,7 +47,7 @@ class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         invalidate()
     }
 
-    // Under the items, and by the bar: an item would cut the light off at its own edge.
+    // Draw the selection behind the icon without clipping it to the item.
     override fun dispatchDraw(canvas: Canvas) {
         val row = getChildAt(0) as? ViewGroup
         val item = (0 until menu.size).firstOrNull { menu[it].isChecked }?.let { row?.getChildAt(it) }

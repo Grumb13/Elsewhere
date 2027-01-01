@@ -32,7 +32,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         navigation = findViewById(R.id.bottomNavigation)
         showGlow()
-        // TabInsets handles page clearance. Material must not add the system bar twice.
+        // The page ends at the dock. Material must not add the system bar twice.
         ViewCompat.setOnApplyWindowInsetsListener(navigation) { _, insets -> insets }
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
             val bars = insets.getInsets(
@@ -63,9 +63,9 @@ class MainActivity : AppCompatActivity() {
         ))
     }
 
-    /** Puts the chosen theme's shine behind the pages and on the menu. */
+    /** Apply system colours to the window and navigation. */
     fun showGlow() {
-        val now = Glow.of(this, Prefs(applicationContext).look)
+        val now = Glow.of(this)
         if (now == glow) return
         glow = now
         window.setBackgroundDrawable(now.page())

@@ -153,14 +153,13 @@ class BottomNavigationLayoutTest {
                         "contentBottom=${contentBounds.bottom}, dockTop=${navigationPosition[1]}",
                     contentBounds.bottom <= navigationPosition[1]
                 )
-                // ...while the scroll view itself still reaches down behind the dock,
-                // which is what makes the glass worth blurring.
+                // The dock has its own area; no scrolling text behind the labels.
                 val scrollBounds = Rect()
                 assertTrue(scroll.getGlobalVisibleRect(scrollBounds))
                 assertTrue(
-                    "the scroll view must continue behind the dock: " +
+                    "the scroll view must end above the dock: " +
                         "scrollBottom=${scrollBounds.bottom}, dockTop=${navigationPosition[1]}",
-                    scrollBounds.bottom > navigationPosition[1]
+                    scrollBounds.bottom <= navigationPosition[1]
                 )
             }
         }
@@ -430,6 +429,9 @@ class BottomNavigationLayoutTest {
             .copy(android.graphics.Bitmap.Config.ARGB_8888, false)
         val now = IntArray(area.width() * area.height())
         shot.getPixels(now, 0, area.width(), area.left, area.top, area.width(), area.height())
+        // Compare glyph shapes, not antialiasing noise after the launcher transition.
+        // Identical titles can vary by five RGB levels along their edges on API 37.
+        for (i in now.indices) now[i] = if (android.graphics.Color.green(now[i]) >= 128) 1 else 0
         val was = titles.getOrPut(menuId) { now }
         fun changed(other: IntArray) = now.indices.count { now[it] != other[it] } / now.size.toFloat()
         assertTrue("the tab's own title is on screen", changed(was) < 0.005f)

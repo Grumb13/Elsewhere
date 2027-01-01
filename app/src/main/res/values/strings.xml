@@ -9,7 +9,11 @@
 
     <!-- Main screen -->
     <string name="main_setup_title">Setup</string>
-    <string name="main_running_title">In the bubble</string>
+    <string name="main_running_title">Running apps</string>
+    <string name="running_count">Running apps · %1$d</string>
+    <string name="bubble_on_hint">On · Swipe in from the edge</string>
+    <string name="bubble_off_hint">Off · Turn on to use the sidebar</string>
+    <string name="bubble_setup_hint">Complete setup below</string>
     <string name="main_running_none">No apps running</string>
     <string name="main_running_off">Bubble off</string>
     <string name="main_running_no_limit">No limit</string>
@@ -25,7 +29,7 @@
     <string name="main_action_open">Open</string>
     <string name="main_action_allow">Allow</string>
     <string name="main_show_bubble">Show bubble</string>
-    <string name="main_setup_all_set">✓ Ready</string>
+    <string name="main_setup_all_set">✓ 3 of 3 ready</string>
     <string name="main_setup_missing">Action needed</string>
     <string name="main_setup_all_set_show">All set up. Tap to show the details.</string>
     <string name="main_setup_all_set_hide">All set up. Tap to hide the details.</string>
@@ -45,10 +49,10 @@
     <string name="tips_names_differ">Setting names differ between phones and Android versions.</string>
     <string name="main_bubble_off">Turn the bubble on to use other apps in it.</string>
     <string name="main_bubble_starting">Starting…</string>
-    <string name="main_bubble_empty">Swipe inward from the edge handle to add an app.</string>
+    <string name="main_bubble_empty">Swipe in from the handle or tap Add app above.</string>
     <string name="main_needs_setup">Finish the setup above first.</string>
     <string name="main_logs">Logs</string>
-    <string name="main_version">Version %1$s</string>
+    <string name="main_version">v%1$s</string>
     <string name="main_close_all_title">Turn off the bubble?</string>
     <plurals name="main_close_all_message">
         <item quantity="one">%d app is running in the bubble. It will be closed.</item>
@@ -93,11 +97,14 @@
     <string name="size_small_short">S</string>
     <string name="size_medium_short">M</string>
     <string name="size_large_short">L</string>
-    <string name="main_troubleshoot_title">Troubleshooting</string>
+    <string name="main_troubleshoot_title">Diagnostics</string>
     <string name="main_measure_hitches">Measure hitches in the panel</string>
     <string name="main_measure_hitches_desc">When an app leaves the panel, the Logs say why the panel paused: busy, waiting to draw, or no CPU time. About 10 tiny checks a second, only while the panel is open.</string>
     <string name="main_log_tap_positions">Log tap positions</string>
-    <string name="main_log_tap_positions_desc">Writes where you tap inside the bubble to the Logs, to find taps that do not reach the app. A log exported while this is on includes those positions, which can give away a PIN or typed text; other exports leave them out. Turns itself off when the bubble stops.</string>
+    <string name="tap_warning_title">Log tap positions?</string>
+    <string name="tap_warning_message">Someone who sees the log could use tap positions to work out your PIN, passwords or other text typed in the bubble.\n\nAvoid entering sensitive information while logging is on. Turn it off before exporting to leave positions out. Files already exported will not change.</string>
+    <string name="tap_warning_enable">Enable logging</string>
+    <string name="main_log_tap_positions_desc">Records where you tap in the bubble. Exported logs can reveal a PIN or typed text while this is on. Other exports omit positions. Turns off when the bubble stops.</string>
     <string name="setup_ready">Ready</string>
     <string name="status_start_failed">Could not start the bubble: %1$s</string>
     <string name="status_open_failed">Could not open that screen on this device.</string>
@@ -400,7 +407,7 @@
 
     <!-- Notification -->
     <string name="noti_title">Elsewhere is on</string>
-    <string name="noti_empty">Swipe inward from the edge handle to add an app.</string>
+    <string name="noti_empty">Swipe in from the handle or tap Add app above.</string>
     <plurals name="noti_running">
         <item quantity="one">%d app running</item>
         <item quantity="other">%d apps running</item>
@@ -413,7 +420,7 @@
     <string name="performance_reset_message">Restores the frame-rate limits, the resolution, 60 Hz and steady performance. Choices made in an app\'s own menu stay.</string>
     <string name="settings_section_screen">Screen protection</string>
     <string name="look_section_place">Handle position</string>
-    <string name="behavior_section_touch">Touch and sidebar</string>
+    <string name="behavior_section_touch">Gestures</string>
     <string name="behavior_section_apps">Apps in the bubble</string>
     <string name="behavior_reset_message">Restores touch, panel and app behavior on this page.</string>
 </resources>

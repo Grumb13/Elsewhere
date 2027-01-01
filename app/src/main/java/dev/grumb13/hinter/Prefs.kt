@@ -3,6 +3,8 @@ package dev.grumb13.hinter
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
 import dev.grumb13.hinter.bubble.AppToggle
 import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
@@ -244,10 +246,12 @@ class Prefs(val context: Context) {
      * a crash or force-stop can skip the normal bubble shutdown.
      */
     var logTapPositions: Boolean
-        get() = tapLoggingEnabled
+        get() = tapLoggingEnabled.value == true
         set(value) {
-            tapLoggingEnabled = value
+            tapLoggingEnabled.value = value
         }
+
+    val tapLogging: LiveData<Boolean> get() = tapLoggingEnabled
 
     /**
      * Games whose frame rate this app has capped, each with the game mode it
@@ -428,7 +432,7 @@ class Prefs(val context: Context) {
         }
 
     companion object {
-        @Volatile private var tapLoggingEnabled = false
+        private val tapLoggingEnabled = MutableLiveData(false)
 
         @Volatile
         private var lookCache: dev.grumb13.hinter.bubble.LookSettings? = null

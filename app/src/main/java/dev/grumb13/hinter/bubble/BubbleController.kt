@@ -451,6 +451,8 @@ class BubbleController(
     )
 
     val sessionCount: Int get() = registry.size
+    val canAddFromHome: Boolean
+        get() = running && engineSettled && core != null && ExtendService.svc != null && !registry.isFull
 
     private val core: MediaCore? get() = MediaCore.mInstance
 

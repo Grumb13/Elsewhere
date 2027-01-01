@@ -49,8 +49,9 @@ class BehaviorFragment : SettingsPageFragment() {
             SliderRange(LookSettings.GRIP_MIN, LookSettings.GRIP_MAX, look.gripDp),
             { getString(R.string.unit_dp, it) }
         ) { n -> look.copy(gripDp = n) }
+        val sidebar = addSection(getString(R.string.look_section_sidebar))
         hideRow = pickRow(
-            touch,
+            sidebar,
             RowText(getString(R.string.main_sidebar_hide), getString(R.string.look_sidebar_hide_desc)),
             Choices(
                 SidebarSettings.HIDE_CHOICES_S.map {
@@ -63,7 +64,7 @@ class BehaviorFragment : SettingsPageFragment() {
             prefs.sidebarHideSeconds = SidebarSettings.HIDE_CHOICES_S[i]
             ExtendService.instance?.controller?.onSidebarSettingsChanged(true)
         }
-        switch(touch, getString(R.string.look_haptics), getString(R.string.look_haptics_desc), look.haptics) {
+        switch(sidebar, getString(R.string.look_haptics), getString(R.string.look_haptics_desc), look.haptics) {
             look.copy(haptics = it)
         }
     }

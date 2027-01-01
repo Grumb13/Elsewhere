@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
 
 private const val TOOLBAR_PAD_START_DP = 22
 private const val TOOLBAR_PAD_TOP_DP = 24
-private const val PAGE_PAD_H_DP = 18
+private const val PAGE_PAD_H_DP = 16
 private const val TOOLBAR_PAD_BOTTOM_DP = 16
 private const val TOOLBAR_MIN_HEIGHT_DP = 64
 private const val TOOLBAR_TITLE_GAP_DP = 12
@@ -41,10 +41,10 @@ private const val PAGE_PAD_BOTTOM_DP = 32
 private const val SECTION_TITLE_SP = 12f
 private const val SECTION_TITLE_LETTER_SPACING = 0.08f
 private const val ROW_PAD_H_DP = 16
-private const val SECTION_TITLE_PAD_TOP_DP = 18
+private const val SECTION_TITLE_PAD_TOP_DP = 20
 private const val SECTION_TITLE_PAD_BOTTOM_DP = 8
 private const val DIVIDER_INSET_DP = 16
-private const val ROW_PAD_V_DP = 10
+private const val ROW_PAD_V_DP = 12
 private const val PICK_ROW_PAD_END_DP = 12
 private const val PICK_ROW_MIN_HEIGHT_DP = 68
 private const val PICK_BUTTON_MIN_WIDTH_DP = 72
@@ -82,7 +82,6 @@ abstract class SettingsPageFragment : Fragment() {
     /** The stored look. Two pages edit it, so every change starts from [Prefs.look]. */
     protected var look = LookSettings()
     private lateinit var glow: Glow
-    private var resetButton: MaterialButton? = null
     protected var content: LinearLayout? = null
         private set
     private var scrollView: ScrollView? = null
@@ -141,13 +140,14 @@ abstract class SettingsPageFragment : Fragment() {
                 context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
             ).apply {
                 text = getString(R.string.look_reset)
+                strokeWidth = 0
+                setTextColor(context.getColor(R.color.muted))
                 insetTop = 0
                 insetBottom = 0
                 minHeight = dp(RESET_BUTTON_HEIGHT_DP)
                 minimumHeight = dp(RESET_BUTTON_HEIGHT_DP)
                 setOnClickListener { confirmReset(message) }
             }
-            resetButton = resetBtn
             toolbar.addView(resetBtn, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
         val toolbarFrame = MaxWidthFrameLayout(context).apply {
@@ -181,7 +181,6 @@ abstract class SettingsPageFragment : Fragment() {
         activeDialog?.dismiss()
         activeDialog = null
         content = null
-        resetButton = null
         scrollView = null
         super.onDestroyView()
     }
@@ -223,12 +222,7 @@ abstract class SettingsPageFragment : Fragment() {
 
     protected fun rebuild() {
         val content = this.content ?: return
-        glow = Glow.of(requireContext(), look)
-        resetButton?.apply {
-            background = glow.button(context)
-            backgroundTintList = null
-            setTextColor(glow.base)
-        }
+        glow = Glow.of(requireContext())
         // Keep the reader where they were. Only a list already laid out has a position to
         // keep; on the first build Android restores the position itself.
         val sv = scrollView
@@ -247,18 +241,13 @@ abstract class SettingsPageFragment : Fragment() {
         prefs.look = look
         onLookShown()
         ExtendService.instance?.controller?.onLookSettingsChanged(say = true)
-        // Another theme or accent: this page and the menu shine in the new colour at once.
-        if (content != null && Glow.of(requireContext(), look) != glow) {
-            (activity as? MainActivity)?.showGlow()
-            rebuild()
-        }
     }
 
     protected fun animateFold() {
         content?.let { TransitionManager.beginDelayedTransition(it, AutoTransition().setDuration(FOLD_MS)) }
     }
 
-    /** Flat sections with a hairline between visible rows. */
+    /** Grouped sections with a hairline between visible rows. */
     protected fun addSection(title: String? = null): LinearLayout {
         if (title != null) {
             content?.addView(TextView(requireContext()).apply {
@@ -267,7 +256,7 @@ abstract class SettingsPageFragment : Fragment() {
                 isAllCaps = true
                 letterSpacing = SECTION_TITLE_LETTER_SPACING
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(glow.base)
+                setTextColor(context.getColor(R.color.muted))
                 setPadding(
                     dp(ROW_PAD_H_DP), dp(SECTION_TITLE_PAD_TOP_DP),
                     dp(ROW_PAD_H_DP), dp(SECTION_TITLE_PAD_BOTTOM_DP)
@@ -277,6 +266,8 @@ abstract class SettingsPageFragment : Fragment() {
         }
         val rows = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
+            background = glow.section(context)
+            clipToOutline = true
             dividerDrawable = glow.divider()
             showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
             dividerPadding = dp(DIVIDER_INSET_DP)
@@ -349,9 +340,10 @@ abstract class SettingsPageFragment : Fragment() {
             text = labels.getOrElse(selected) { labels.firstOrNull().orEmpty() }
             minWidth = dp(PICK_BUTTON_MIN_WIDTH_DP)
             minimumHeight = dp(PICK_BUTTON_MIN_HEIGHT_DP)
-            background = glow.button(context)
-            backgroundTintList = null // After the background: Material puts its own tint on it.
-            setTextColor(glow.base)
+            backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            elevation = 0f
+            stateListAnimator = null
+            setTextColor(context.getColor(R.color.muted))
             contentDescription = getString(R.string.look_choose_value, rowText.title, text)
         }
         val show: (Int) -> Unit = { i ->
