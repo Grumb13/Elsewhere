@@ -90,7 +90,7 @@ object LogExport {
             out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
+            if (resolver.update(uri, values, null, null) != 1) throw IOException("Could not publish log file")
             return uri
         } catch (expected: Exception) {
             try {

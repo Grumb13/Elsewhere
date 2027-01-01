@@ -49,7 +49,7 @@ object ScreenshotSaver {
             writePng(bitmap, out)
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
+            if (resolver.update(uri, values, null, null) != 1) throw IOException("Could not publish screenshot")
             return uri
         } catch (expected: Exception) {
             try {
