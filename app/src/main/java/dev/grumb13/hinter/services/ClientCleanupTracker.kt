@@ -43,26 +43,32 @@ internal class ClientCleanupTracker {
                         }
                         "set" -> {
                             val before = lastAudio.remove(pkg)
-                            if (HiddenAudioMuter.isFailed(output)) return
+                            // A lost reply can hide a successful mute, never confirm an undo.
+                            if (HiddenAudioMuter.isFailed(output) && !(argv[5] == "ignore" && commandUncertain(output))) return
                             if (argv[5] != "ignore") muted.remove(pkg)
                             else if (before != null) muted.putIfAbsent(pkg, HiddenAudioMuter.restoreModeFor(before))
                         }
                     }
                 }
-                output == null || output.startsWith("Error", true) -> return
                 argv.getOrNull(1) == "power" && argv.getOrNull(2) == "set-wakelock" -> {
                     val id = argv.getOrNull(5)?.toIntOrNull() ?: return
                     when (argv.getOrNull(3)) {
-                        "acquire" -> if (AwakeLocks.answered(output)) wakeLocks += id
-                        "release" -> wakeLocks -= id
+                        "acquire" -> if (AwakeLocks.answered(output) || commandUncertain(output)) wakeLocks += id
+                        "release" -> if (AwakeLocks.releaseConfirmed(output)) wakeLocks -= id
                     }
                 }
                 argv.getOrNull(1) == "game" -> {
                     val pkg = argv.last()
                     when (argv.getOrNull(2)) {
                         "list-modes" -> HiddenFpsLimiter.currentMode(output)?.let { lastMode[pkg] = it }
-                        "set" -> if (!HiddenFpsLimiter.isSetFailed(output)) {
-                            capped.putIfAbsent(pkg, HiddenFpsLimiter.restoreModeFor(lastMode[pkg] ?: "standard"))
+                        "set" -> if (!HiddenFpsLimiter.isSetFailed(output) || commandUncertain(output)) {
+                            val prev = capped[pkg]
+                            if (prev == null || prev == HiddenFpsLimiter.RESET_PENDING) {
+                                capped[pkg] = HiddenFpsLimiter.restoreModeFor(lastMode[pkg] ?: "standard")
+                            }
+                        }
+                        "mode" -> if (!HiddenFpsLimiter.isSetFailed(output) && capped.containsKey(pkg)) {
+                            capped[pkg] = HiddenFpsLimiter.RESET_PENDING
                         }
                         "reset" -> if (!HiddenFpsLimiter.isSetFailed(output)) {
                             capped.remove(pkg)
@@ -78,7 +84,25 @@ internal class ClientCleanupTracker {
     fun cleanupCommands(): List<String> = synchronized(lock) {
         wakeLocks.map { AwakeLocks.release(it) } +
             muted.map { (pkg, mode) -> "/system/bin/cmd appops set $pkg PLAY_AUDIO $mode" } +
-            capped.flatMap { (pkg, mode) -> listOf("$GAME mode $mode $pkg", "$GAME reset $pkg") }
+            capped.flatMap { (pkg, prev) ->
+                if (prev == HiddenFpsLimiter.RESET_PENDING) listOf("$GAME reset $pkg")
+                else listOf("$GAME mode ${HiddenFpsLimiter.restoreModeFor(prev)} $pkg", "$GAME reset $pkg")
+            }
+    }
+
+    /**
+     * Undoes everything, each command tried up to [attempts] times. One that keeps failing does
+     * not stop the rest: a reset still lifts the cap when the mode before it was refused.
+     */
+    fun cleanup(attempts: Int, run: (String) -> String?): CleanupOutcome {
+        val commands = cleanupCommands() // not under the lock while they run: each can take seconds
+        return CleanupOutcome(commands.size, commands.count { c -> (1..attempts).none { worked(c, run(c)) } })
+    }
+
+    private fun worked(cmd: String, out: String?): Boolean = when {
+        " set-wakelock " in cmd -> AwakeLocks.releaseConfirmed(out)
+        " appops " in cmd -> !HiddenAudioMuter.isFailed(out)
+        else -> !HiddenFpsLimiter.isSetFailed(out)
     }
 
     /** Forgets everything (after a cleanup ran). */
@@ -94,3 +118,5 @@ internal class ClientCleanupTracker {
         const val GAME = "/system/bin/cmd game"
     }
 }
+
+internal data class CleanupOutcome(val commands: Int, val failed: Int)

@@ -34,7 +34,7 @@ Swipe in from the edge and tap **+**. If the app you want is already open, tap *
 
 ## When several apps are running
 
-**Status** shows what's in the bubble, how often Elsewhere receives frames from each app and which limits are active. In the example below, the hidden game has a 30 fps limit while Clock only needs to update once a second. These numbers aren't a measurement of what your phone's screen actually displays.
+**Home** shows what's in the bubble, how often Elsewhere receives frames from each app and which limits are active. In the older screenshots below, the hidden game has a 30 fps limit while Clock only needs to update once a second. These numbers aren't a measurement of what your phone's screen actually displays.
 
 | Running apps | Settings for one game | Defaults for all games |
 |:---:|:---:|:---:|
@@ -51,11 +51,11 @@ Frame-rate limits use Android's Game Mode on Android 13 and later. They only app
 ## Getting started
 
 1. Install [Shizuku](https://shizuku.rikka.app/) and [start it](https://shizuku.rikka.app/guide/setup/). On Android 11 and later, you can use wireless debugging. On Android 10 without root, you'll need a computer.
-2. Install the Elsewhere APK from [GitHub Releases](https://github.com/Grumb13/Elsewhere/releases). Each release includes a `.sha256` checksum.
-3. Open Elsewhere and approve the Shizuku request. Elsewhere uses Shizuku to enable **Draw over other apps**. Check **Status** for three ticks: Shizuku, Permission and Overlay.
+2. Install one APK from [GitHub Releases](https://github.com/Grumb13/Elsewhere/releases). From 2.1.0, choose the standard APK for 64-bit ARM or x86 Android. For 32-bit Android, choose `-compat.apk` (no Rust library). Both update the same app. Each APK has its own `.sha256` checksum.
+3. Open Elsewhere and approve the Shizuku request. Elsewhere uses Shizuku to enable **Draw over other apps**. Check **Home** for Shizuku, Permission and Overlay.
 4. Swipe in from the edge. If the handle is in the way, hold and drag it when unlocked, or move it to the other side in **Appearance**. You can also change the colors, theme and transparency there.
 
-The round power button on **Status** and the Quick Settings tile turn the bubble on or off. If you use [Obtainium](https://github.com/ImranR98/Obtainium) or ShizuStore, you can track releases there too.
+The switch on **Home** and the Quick Settings tile turn the bubble on or off. If you use [Obtainium](https://github.com/ImranR98/Obtainium) or ShizuStore, select the same APK variant for updates.
 
 ### Why does Elsewhere need Shizuku?
 
@@ -65,7 +65,7 @@ Each app in the bubble runs on its own virtual display. Android normally reserve
 
 - **Can't find On screen now?** Open the app you want in full screen first. In the picker, tap the sliders beside the search box and check that **On screen now** is enabled.
 - **Black screen in media apps (known limitation).** I've seen some media apps show a black screen when playing video in Elsewhere's floating panel. Some streaming services block protected video on virtual displays. If this happens, tap **Full** to try watching in full screen instead.
-- **An app stops when you lock the phone?** Check the moon for that app and **Tips for your phone** on the Status screen. On some phones Elsewhere needs a one-time *app streaming* association for the Shizuku shell to power the virtual display separately. If Android refuses it, Awake may be unavailable.
+- **An app stops when you lock the phone?** Check the moon for that app and **Tips for your phone** in Settings. On some phones Elsewhere needs a one-time *app streaming* association for the Shizuku shell to power the virtual display separately. If Android refuses it, Awake may be unavailable.
 
 If something doesn't work on your phone, you're welcome to [send me a log with a device report](https://github.com/Grumb13/Elsewhere/issues/new?template=device_report.yml). Reports from other phones and Android versions are especially helpful.
 
@@ -88,6 +88,8 @@ Even if a bug only happened once, tell me which app you were using, what you did
 ## Building from Source
 
 Requires **JDK 21** and the **Android SDK** (`compileSdk = 37`).
+
+For debug, lab and standard release builds, use Linux x86-64 with Bash, `ANDROID_HOME` set, Android NDK `28.2.13676358` and current stable Rust (`rustup target add aarch64-linux-android x86_64-linux-android`). To build without Rust, run `./gradlew assembleCompat` with the same signing options as release.
 
 ```bash
 # Run all unit tests

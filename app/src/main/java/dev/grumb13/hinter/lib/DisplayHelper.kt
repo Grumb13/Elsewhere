@@ -385,7 +385,6 @@ class DisplayHelper {
                 android.util.Log.e("HinterDebug", "All fallbacks failed to create VirtualDisplay.")
                 return -1 // All fallbacks failed
             } catch (e: Throwable) {
-                e.printStackTrace()
                 android.util.Log.e("HinterDebug", "Fatal throwable in createVirtualDisplay: ${e.stackTraceToString()}")
             } finally {
                 releaseQuietly(ownedSurface)

@@ -235,13 +235,13 @@ class Prefs(val context: Context) {
     /**
      * Troubleshooting opt-in: log where panel taps land, in display pixels. Off by
      * default because exported logs get shared, and tap positions on a PIN pad or
-     * keyboard inside the bubble give away what was typed. Device-local (runtime_state,
-     * excluded from backup) and switched off again when the bubble stops.
+     * keyboard inside the bubble give away what was typed. Never persist consent:
+     * a crash or force-stop can skip the normal bubble shutdown.
      */
     var logTapPositions: Boolean
-        get() = runtimePrefs.getBoolean("logTapPositions", false)
+        get() = tapLoggingEnabled
         set(value) {
-            runtimePrefs.edit { putBoolean("logTapPositions", value) }
+            tapLoggingEnabled = value
         }
 
     /**
@@ -305,6 +305,19 @@ class Prefs(val context: Context) {
         val current = awakePackages
         awakePackages = if (on) current + pkg else current - pkg
     }
+
+    /**
+     * Wake locks our instance acquired, recorded with the boot id for crash cleanup.
+     * Device-local (runtime_state, excluded from backup) and committed at once so a
+     * crash cannot lose the record.
+     */
+    var awakeLockRecord: String?
+        get() = runtimePrefs.getString("awakeLockRecord", null)
+        set(value) {
+            runtimePrefs.edit(commit = true) {
+                if (value == null) remove("awakeLockRecord") else putString("awakeLockRecord", value)
+            }
+        }
 
     /** Lab 8: where the sidebar handle sits - its centre as a part of the screen height. */
     var sidebarCentre: Float
@@ -410,6 +423,8 @@ class Prefs(val context: Context) {
         }
 
     companion object {
+        @Volatile private var tapLoggingEnabled = false
+
         @Volatile
         private var lookCache: dev.grumb13.hinter.bubble.LookSettings? = null
         private var lookWatched = false

@@ -520,11 +520,7 @@ class RootService() : IRootService.Stub() {
     private fun cleanupAfterClientDeath() {
         if (client != null) return
         pendingCleanup = null
-        val commands = cleanupTracker.cleanupCommands()
-        val failed = commands.count { c ->
-            val out = runCommand(c)
-            out.startsWith("Error") || out.contains("Exception")
-        }
+        val cleanup = cleanupTracker.cleanup(CLEANUP_ATTEMPTS, ::runCommand)
         // Plain release (not DESTROY): Android moves the apps to the main screen
         // instead of closing them.
         val displays = try {
@@ -537,7 +533,7 @@ class RootService() : IRootService.Stub() {
         stopAllOrientationWatches()
         recentsSoon(RECENTS_AFTER_MOVE_MS)
         val report = "the app stopped without turning the bubble off; ${CLIENT_GRACE_SEC} s later this undid " +
-            "${commands.size} wake lock / fps cap command(s)${if (failed > 0) " ($failed failed)" else ""} " +
+            "${cleanup.commands} wake lock / fps cap command(s)${if (cleanup.failed > 0) " (${cleanup.failed} failed)" else ""} " +
             "and released ${if (displays < 0) "no" else displays} virtual display(s) (their apps moved to the main screen)"
         Log.w(TAG, "watchdog: $report")
         lastCleanupReport = report
@@ -748,6 +744,8 @@ class RootService() : IRootService.Stub() {
         private const val COMMAND_TIMEOUT_SEC = 30L
         /** How long a dead app gets to come back before the watchdog cleans up after it. */
         private const val CLIENT_GRACE_SEC = 10L
+        /** Cleanup commands are retried this many times in total before giving up. */
+        private const val CLEANUP_ATTEMPTS = 2
         private val RECENTS_NOW_MS = longArrayOf(0L)
         private val RECENTS_AFTER_LAUNCH_MS = longArrayOf(0L, 400L, 1_500L, 4_000L)
         private val RECENTS_AFTER_MOVE_MS = longArrayOf(0L, 500L, 2_000L)

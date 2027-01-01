@@ -12,7 +12,7 @@
     <color name="accent">#FF2E3036</color>
     <color name="on_accent">#FFFFFFFF</color>
     <color name="live">#FF1F7A54</color>
-    <!-- 1.6.7: the Status orb's dot for an app with a frame-rate limit. -->
+    <!-- The Status page's ring round an app with a frame-rate limit. -->
     <color name="status_capped">#FFB7791F</color>
     <color name="emerald_container">#261F7A54</color>
     <color name="emerald_track">#FFCFD6D2</color>
@@ -29,13 +29,7 @@
     <!-- Lab 8c: the panel's bottom bar in the sidebar's look (both themes, the notes §37 mockup). -->
     <color name="dock_bar">#FF121316</color>
 
-    <!-- Light mode frosted glass navigation dock; dark variant lives in values-night/colors.xml. -->
-    <color name="glass_nav_surface">#E0F4F6F7</color>
-    <color name="glass_nav_surface_live">#B3F4F6F7</color>
-    <color name="glass_nav_outline">#2E000000</color>
-    <color name="glass_nav_highlight">#80FFFFFF</color>
-    <color name="glass_nav_content">#FF16171B</color>
-    <color name="glass_nav_selected">#FF1F7A54</color>
-    <color name="glass_nav_selected_container">#261F7A54</color>
-    <color name="glass_nav_ripple">#1F1F7A54</color>
+    <!-- Light mode navigation dock; dark variant lives in values-night/colors.xml. -->
+    <color name="glass_nav_content">#FF565A62</color>
+    <color name="glass_nav_ripple">#1F000000</color>
 </resources>

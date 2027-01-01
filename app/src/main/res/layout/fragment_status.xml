@@ -16,6 +16,7 @@
         <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clipToPadding="false"
                 android:orientation="vertical"
                 android:paddingHorizontal="18dp"
                 android:paddingTop="24dp"
@@ -24,139 +25,124 @@
         <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="24dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
             <ImageView
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_bubble_logo"/>
 
-            <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/app_name"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="22sp"
-                        android:textStyle="bold"/>
-
-                <TextView
-                        android:id="@+id/versionText"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="13sp"/>
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- 1.6.7: the bubble's on/off button (Marco's choice A, the orb). -->
-        <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:gravity="center_horizontal"
-                android:orientation="vertical">
-
-            <dev.grumb13.hinter.PowerOrbView
-                    android:id="@+id/bubbleOrb"
-                    android:layout_width="212dp"
-                    android:layout_height="212dp"
-                    android:contentDescription="@string/main_show_bubble"/>
-
             <TextView
-                    android:id="@+id/bubbleHeadline"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginStart="11dp"
+                    android:text="@string/app_name"
                     android:textColor="?android:attr/textColorPrimary"
-                    android:textSize="18sp"
+                    android:textSize="24sp"
                     android:textStyle="bold"/>
 
             <TextView
-                    android:id="@+id/bubbleStatus"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/versionText"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:gravity="center"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:gravity="end"
                     android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="13sp"/>
-
-            <TextView
-                    android:id="@+id/bubbleHint"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:gravity="center"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="13sp"/>
+                    android:textSize="12sp"/>
         </LinearLayout>
 
-        <!-- 1.6.9: the apps in the bubble now and what each draws; only while on with apps. -->
+        <!-- The bubble's on/off switch: the whole card is the switch. -->
+        <dev.grumb13.hinter.SwitchCard
+                android:id="@+id/bubbleCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:contentDescription="@string/main_show_bubble"
+                android:focusable="true"
+                app:cardBackgroundColor="@android:color/transparent"
+                app:cardCornerRadius="28dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
+
+            <LinearLayout
+                    android:id="@+id/bubbleFill"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:importantForAccessibility="noHideDescendants"
+                    android:minHeight="78dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="20dp"
+                    android:paddingVertical="12dp">
+
+                <TextView
+                        android:id="@+id/bubbleTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/main_show_bubble"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="20sp"
+                        android:textStyle="bold"/>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/bubbleSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:clickable="false"
+                        android:focusable="false"/>
+            </LinearLayout>
+        </dev.grumb13.hinter.SwitchCard>
+
+        <!-- The apps in the bubble and what each draws, or one line when there are none. -->
         <LinearLayout
                 android:id="@+id/runningGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
+                android:orientation="vertical">
 
             <TextView
+                    android:id="@+id/runningTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="28dp"
-                    android:layout_marginBottom="8dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="1dp"
+                    android:layout_marginTop="30dp"
+                    android:layout_marginBottom="14dp"
                     android:accessibilityHeading="true"
-                    android:text="@string/main_running_title"
-                    android:textAllCaps="true"
-                    android:letterSpacing="0.08"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="12sp"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="19sp"
                     android:textStyle="bold"/>
 
-            <com.google.android.material.card.MaterialCardView
+            <LinearLayout
+                    android:id="@+id/runningList"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    app:cardBackgroundColor="@color/surface"
-                    app:cardCornerRadius="20dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:baselineAligned="false"
+                    android:orientation="horizontal"/>
 
-                <LinearLayout
-                        android:id="@+id/runningList"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="6dp"/>
-            </com.google.android.material.card.MaterialCardView>
+            <TextView
+                    android:id="@+id/runningEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="3dp"
+                    android:paddingHorizontal="20dp"
+                    android:paddingVertical="22dp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="15sp"/>
         </LinearLayout>
 
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
-                android:layout_marginBottom="8dp"
-                android:layout_marginStart="4dp"
-                android:text="@string/main_setup_title"
-                android:textAllCaps="true"
-                android:letterSpacing="0.08"
-                android:textColor="?android:attr/textColorSecondary"
-                android:textSize="12sp"
-                android:textStyle="bold"/>
-
         <com.google.android.material.card.MaterialCardView
+                android:id="@+id/setupCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="@color/surface"
-                app:cardCornerRadius="20dp"
+                android:layout_marginTop="24dp"
+                app:cardBackgroundColor="@android:color/transparent"
+                app:cardCornerRadius="0dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -164,10 +150,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="6dp">
+                    android:paddingVertical="4dp">
 
-                <!-- 1.6.7: everything ready = one line; tap it for the rows. -->
+                <!-- Everything ready = one line; tap it for the rows. -->
                 <LinearLayout
                         android:id="@+id/setupSummary"
                         android:layout_width="match_parent"
@@ -177,21 +162,29 @@
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:minHeight="52dp"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="16dp">
 
                     <TextView
-                            android:id="@+id/setupSummaryText"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:text="@string/main_setup_title"
                             android:textColor="?android:attr/textColorPrimary"
                             android:textSize="15sp"/>
+
+                    <TextView
+                            android:id="@+id/setupSummaryText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:textSize="14sp"/>
 
                     <TextView
                             android:id="@+id/setupSummaryChevron"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
+                            android:layout_marginStart="10dp"
                             android:importantForAccessibility="no"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="18sp"/>
@@ -201,70 +194,13 @@
                         android:id="@+id/setupRows"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical">
+                        android:orientation="vertical"
+                        android:paddingHorizontal="16dp">
 
                     <include android:id="@+id/rowShizukuRunning" layout="@layout/item_setup_row"/>
                     <include android:id="@+id/rowShizukuPermission" layout="@layout/item_setup_row"/>
                     <include android:id="@+id/rowOverlay" layout="@layout/item_setup_row"/>
                 </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- 1.7.0: tips for this phone's maker; one line until tapped. -->
-        <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:cardBackgroundColor="@color/surface"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeWidth="0dp">
-
-            <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="6dp">
-
-                <LinearLayout
-                        android:id="@+id/tipsSummary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:minHeight="52dp"
-                        android:orientation="horizontal">
-
-                    <TextView
-                            android:id="@+id/tipsTitle"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="15sp"/>
-
-                    <TextView
-                            android:id="@+id/tipsChevron"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:importantForAccessibility="no"
-                            android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="18sp"/>
-                </LinearLayout>
-
-                <TextView
-                        android:id="@+id/tipsBody"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:lineSpacingExtra="3dp"
-                        android:paddingBottom="12dp"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="14sp"
-                        android:visibility="gone"/>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

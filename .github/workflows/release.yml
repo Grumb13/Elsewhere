@@ -31,6 +31,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Set up Android reader targets
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
@@ -86,9 +92,9 @@ jobs:
           : "${HINTER_RELEASE_KEY_PASSWORD:?Missing HINTER_KEY_PASSWORD}"
           test -s "$HINTER_RELEASE_KEYSTORE" || { echo '::error::Empty or missing release keystore'; exit 1; }
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            ./gradlew --no-daemon assembleRelease "-PhinterVersionSuffix=-snapshot.$(git rev-parse --short HEAD)"
+            ./gradlew --no-daemon assembleRelease assembleCompat "-PhinterVersionSuffix=-snapshot.$(git rev-parse --short HEAD)"
           else
-            ./gradlew --no-daemon assembleRelease
+            ./gradlew --no-daemon assembleRelease assembleCompat
           fi
 
       - name: Remove release keystore
@@ -106,7 +112,17 @@ jobs:
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release.apk "release-assets/Elsewhere-${VERSION}.apk"
           cp app/build/outputs/mapping/release/mapping.txt "release-assets/Elsewhere-${VERSION}-mapping.txt"
-          (cd release-assets && sha256sum "Elsewhere-${VERSION}.apk" > "Hinter-${VERSION}.apk.sha256")
+          cp app/build/outputs/apk/compat/app-compat.apk "release-assets/Elsewhere-${VERSION}-compat.apk"
+          cp app/build/outputs/mapping/compat/mapping.txt "release-assets/Elsewhere-${VERSION}-compat-mapping.txt"
+          for abi in arm64-v8a x86_64; do
+            unzip -tq "release-assets/Elsewhere-${VERSION}.apk" "lib/$abi/libelsewhere_reader.so"
+          done
+          if unzip -Z1 "release-assets/Elsewhere-${VERSION}-compat.apk" | grep '^lib/'; then
+            echo '::error::Compat must not require native libraries.'
+            exit 1
+          fi
+          cd release-assets
+          for apk in *.apk; do sha256sum "$apk" > "$apk.sha256"; done
 
       - name: Upload release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

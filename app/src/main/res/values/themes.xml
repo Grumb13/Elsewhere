@@ -41,37 +41,22 @@
         <item name="tickVisible">false</item>
     </style>
 
-    <!-- Compact 64dp bar. Material's item layout reads the label bottom padding directly from dimens.xml. -->
-    <style name="Widget.Hinter.BottomNavigationView.Compact" parent="Widget.Material3.BottomNavigationView">
-        <item name="android:minHeight">64dp</item>
+    <!-- The floating menu: icon and name are centred in its 68dp; DockBar draws the chosen one. -->
+    <style name="Widget.Hinter.BottomNavigationView.Glass" parent="Widget.Material3.BottomNavigationView">
+        <item name="android:minHeight">@dimen/glass_navigation_dock_height</item>
         <item name="itemPaddingTop">12dp</item>
         <item name="itemPaddingBottom">0dp</item>
         <item name="activeIndicatorLabelPadding">4dp</item>
-        <item name="itemActiveIndicatorStyle">@style/Widget.Hinter.BottomNavigationView.Compact.ActiveIndicator</item>
+        <item name="itemActiveIndicatorStyle">@null</item>
+        <item name="itemBackground">@drawable/bg_dock_item</item>
+        <item name="itemTextAppearanceInactive">@style/TextAppearance.Hinter.DockLabel</item>
+        <item name="itemTextAppearanceActive">@style/TextAppearance.Hinter.DockLabel</item>
+        <item name="itemTextAppearanceActiveBoldEnabled">false</item>
     </style>
 
-    <style name="Widget.Hinter.BottomNavigationView.Compact.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
-        <item name="android:width">56dp</item>
-        <item name="android:height">24dp</item>
-    </style>
-
-    <style name="Widget.Hinter.BottomNavigationView.Glass" parent="Widget.Hinter.BottomNavigationView.Compact">
-        <item name="android:minHeight">74dp</item>
-        <item name="itemPaddingTop">18dp</item>
-    </style>
-
-    <style name="Theme.Hinter.GlassNavigation" parent="Theme.Hinter">
-        <item name="android:windowIsFloating">true</item>
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@drawable/bg_glass_navigation_dock</item>
-        <item name="android:backgroundDimEnabled">false</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowContentOverlay">@null</item>
-        <item name="android:windowAnimationStyle">@null</item>
-        <item name="android:windowMinWidthMajor">0%</item>
-        <item name="android:windowMinWidthMinor">0%</item>
-        <item name="colorSecondaryContainer">@color/glass_nav_selected_container</item>
-        <item name="colorOnSecondaryContainer">@color/glass_nav_selected</item>
+    <!-- Five names share the dock: Material's wide letter spacing made them look stretched. -->
+    <style name="TextAppearance.Hinter.DockLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:letterSpacing">0</item>
     </style>
 
     <!-- Lab7: the curtain (bubble/Curtain.kt). Opaque, no starting window, no animation. -->

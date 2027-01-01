@@ -2,16 +2,19 @@ package dev.grumb13.hinter
 
 import android.Manifest
 import android.content.Intent
-import android.animation.ValueAnimator
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -24,18 +27,18 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.withStyledAttributes
 import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
-import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
 import dev.grumb13.hinter.Utils.Companion.isShizukuAllowed
 import dev.grumb13.hinter.Utils.Companion.isShizukuSetup
 import dev.grumb13.hinter.Utils.Companion.miuiRequirements
-import dev.grumb13.hinter.bubble.AnimSpeed
 import dev.grumb13.hinter.bubble.StatusApp
 import dev.grumb13.hinter.services.BubbleSwitch
 import dev.grumb13.hinter.services.ExtendService
 import rikka.shizuku.Shizuku
 
-/** Setup readiness and the bubble's on/off orb (1.6.7) on the Status tab. */
+/** The bubble's on/off switch, the apps in it and the setup, on the Status tab. */
 class StatusFragment : Fragment(R.layout.fragment_status) {
     private val prefs by lazy { Prefs(requireContext().applicationContext) }
     private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -45,9 +48,9 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     private var turnOffDialog: androidx.appcompat.app.AlertDialog? = null
     /** 1.6.7: the setup rows while everything is ready are folded into one line until tapped. */
     private var setupOpen = false
-    /** 1.7.0: the phone tips are folded into one line until tapped. */
-    private var tipsOpen = false
-    /** 1.6.9: what the "In the bubble now" rows show; equal = not rebuilt. */
+    /** The shine this view shows now; null = a new view. */
+    private var glow: Glow? = null
+    /** 1.6.9: what the "In the bubble" tiles show; equal = not rebuilt. */
     private var runningShown: List<List<Any?>>? = null
     /** 1.6.9: the bubble calls this after each ring look (every 10 s), while this tab is on screen. */
     private val statusListener: () -> Unit = { if (isResumed && view != null) refresh() }
@@ -57,13 +60,11 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupOpen = savedInstanceState?.getBoolean(KEY_SETUP_OPEN) ?: setupOpen
-        tipsOpen = savedInstanceState?.getBoolean(KEY_TIPS_OPEN) ?: tipsOpen
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_SETUP_OPEN, setupOpen)
-        outState.putBoolean(KEY_TIPS_OPEN, tipsOpen)
     }
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, result ->
@@ -98,6 +99,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         // The rows belong to the old view: a new view builds its own.
         runningRows.clear()
         runningShown = null
+        glow = null
         super.onDestroyView()
     }
 
@@ -112,36 +114,13 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         view.findViewById<TextView>(R.id.versionText).text =
             getString(R.string.main_version, appVersionName())
         TabInsets.apply(view.findViewById(R.id.statusRoot))
-        view.findViewById<PowerOrbView>(R.id.bubbleOrb).onToggle = {
-            val orb = view.findViewById<PowerOrbView>(R.id.bubbleOrb)
-            if (orb.isEnabled) onSwitch(!orb.isOn)
-        }
+        val card = view.findViewById<MaterialCardView>(R.id.bubbleCard)
+        val switch = view.findViewById<MaterialSwitch>(R.id.bubbleSwitch)
+        // The switch only shows the real state, so a cancelled "Turn off?" leaves it on.
+        card.setOnClickListener { onSwitch(!switch.isChecked) }
         view.findViewById<View>(R.id.setupSummary).setOnClickListener {
             setupOpen = !setupOpen
             refresh()
-        }
-        view.findViewById<View>(R.id.tipsSummary).setOnClickListener {
-            tipsOpen = !tipsOpen
-            renderTips(view)
-        }
-        renderTips(view)
-    }
-
-    /** 1.7.0: "Tips for Samsung phones" (or "your phone"): the maker's tips, then the ones for every phone. */
-    private fun renderTips(root: View) {
-        val brand = PhoneTips.brandOf(android.os.Build.MANUFACTURER)
-        val title = if (brand != null) getString(R.string.tips_title_brand, brand.label) else getString(R.string.tips_title)
-        root.findViewById<TextView>(R.id.tipsTitle).text = title
-        root.findViewById<TextView>(R.id.tipsChevron).text = if (tipsOpen) "\u25B4" else "\u25BE"
-        root.findViewById<View>(R.id.tipsSummary).contentDescription =
-            getString(if (tipsOpen) R.string.tips_hide else R.string.tips_show, title)
-        root.findViewById<TextView>(R.id.tipsBody).apply {
-            text = getString(
-                R.string.tips_body,
-                PhoneTips.tips(brand).joinToString("\n") { getString(R.string.tips_bullet, getString(it)) },
-                getString(R.string.tips_names_differ)
-            )
-            visibility = if (tipsOpen) View.VISIBLE else View.GONE
         }
     }
 
@@ -206,34 +185,71 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             }
         }
 
-        val ready = allowed
-        val on = prefs.bubbleEnabled && ready
-        val orb = root.findViewById<PowerOrbView>(R.id.bubbleOrb)
-        orb.isEnabled = ready
-        orb.isOn = on
-        orb.animate = prefs.look.anim != AnimSpeed.OFF && ValueAnimator.areAnimatorsEnabled()
-        orb.dots = if (on) ExtendService.instance?.controller?.statusDots().orEmpty() else emptyList()
+        showGlow(root)
+        val on = prefs.bubbleEnabled && allowed
+        renderSwitch(root, on, allowed)
         val controller = if (on) ExtendService.instance?.controller else null
         if (isResumed) controller?.onStatusChanged = statusListener
-        renderRunning(root, controller?.statusApps().orEmpty())
-        root.findViewById<TextView>(R.id.bubbleHeadline)
-            .setText(if (on) R.string.main_hero_on else R.string.main_hero_off)
-        // Only while on (apps running, starting): off and "finish the setup" are said by the lines around it.
-        root.findViewById<TextView>(R.id.bubbleStatus).apply {
-            text = statusText()
-            visibility = if (on) View.VISIBLE else View.GONE
-        }
-        root.findViewById<TextView>(R.id.bubbleHint).setText(when {
-            !ready -> R.string.main_needs_setup_below
-            on -> R.string.main_hero_tap_stop
-            else -> R.string.main_hero_tap_start
-        })
+        renderRunning(root, controller?.statusApps().orEmpty(), on, allowed)
         refreshSetupFold(root, allowed && overlayOk)
     }
 
-    /** 1.6.9: "In the bubble now" - one row per app with what it draws now; gone while off or empty. */
-    private fun renderRunning(root: View, apps: List<StatusApp>) {
-        root.findViewById<View>(R.id.runningGroup).visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+    /** Another theme: the cards get its colour, and the tiles are built again. */
+    private fun showGlow(root: View) {
+        val now = Glow.of(requireContext(), prefs.look)
+        if (now == glow) return
+        glow = now
+        runningRows.clear()
+        runningShown = null
+        switchShown = null
+        root.findViewById<LinearLayout>(R.id.setupRows).apply {
+            dividerDrawable = now.divider()
+            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        }
+        root.findViewById<LinearLayout>(R.id.runningList).apply {
+            dividerDrawable = now.divider()
+            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        }
+    }
+
+    /** What the switch card is painted for; equal = not painted again. */
+    private var switchShown: Boolean? = null
+
+    private fun renderSwitch(root: View, on: Boolean, ready: Boolean) {
+        val ctx = requireContext()
+        root.findViewById<MaterialCardView>(R.id.bubbleCard).apply {
+            isEnabled = ready
+            alpha = if (ready) 1f else 0.45f
+        }
+        val switch = root.findViewById<MaterialSwitch>(R.id.bubbleSwitch)
+        switch.isChecked = on
+        val glow = glow ?: return
+        if (switchShown == on) return
+        switchShown = on
+        glow.tint(switch)
+        root.findViewById<View>(R.id.bubbleFill).background = glow.frame(ctx, 24f, 6f, 6f, active = on)
+        root.findViewById<TextView>(R.id.bubbleTitle).apply {
+            if (on) setTextColor(glow.base) else shellTextColors().first?.let { setTextColor(it) }
+        }
+    }
+
+    /** One tile per app with what it draws now, or a line that says why there are none. */
+    private fun renderRunning(root: View, apps: List<StatusApp>, on: Boolean, ready: Boolean) {
+        root.findViewById<View>(R.id.runningGroup).visibility = if (ready) View.VISIBLE else View.GONE
+        root.findViewById<TextView>(R.id.runningTitle).setText(when {
+            !on -> R.string.main_running_off
+            apps.isEmpty() -> R.string.main_running_none
+            else -> R.string.main_running_title
+        })
+        root.findViewById<View>(R.id.runningList).visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        root.findViewById<TextView>(R.id.runningEmpty).apply {
+            visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
+            setText(when {
+                !on -> R.string.main_bubble_off
+                ExtendService.instance == null || ExtendService.svc == null -> R.string.main_bubble_starting
+                else -> R.string.main_bubble_empty
+            })
+        }
         val shown = apps.map { it.shown }
         if (shown == runningShown) return
         runningShown = shown
@@ -244,16 +260,24 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             list.removeAllViews()
             runningRows.clear()
             val (primary, secondary) = shellTextColors()
-            apps.forEach { app ->
-                val row = runningRow(app, primary, secondary)
+            // Side by side; under each other when large text would not fit.
+            val stacked = resources.configuration.fontScale >= STACK_FONT_SCALE && apps.size > 1
+            list.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            val gap = (4 * resources.displayMetrics.density).toInt()
+            apps.forEachIndexed { i, app ->
+                val row = runningRow(app, apps.size, stacked, primary, secondary)
                 runningRows[app.pkg] = row
-                list.addView(row.root)
+                val match = LinearLayout.LayoutParams.MATCH_PARENT
+                val lp = if (stacked) LinearLayout.LayoutParams(match, LinearLayout.LayoutParams.WRAP_CONTENT)
+                else LinearLayout.LayoutParams(0, match, 1f)
+                if (i > 0) { if (stacked) lp.topMargin = gap else lp.marginStart = gap }
+                list.addView(row.root, lp)
             }
         }
         apps.forEach { app -> runningRows[app.pkg]?.let { bindRunning(it, app) } }
     }
 
-    /** One "In the bubble now" row's views ([bindRunning] fills them). */
+    /** One "In the bubble" tile's views ([bindRunning] fills them). */
     private class RunningRow(
         val root: View, val ring: GradientDrawable, val label: TextView, val limit: TextView, val fps: TextView
     )
@@ -271,70 +295,83 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         return primary to secondary
     }
 
-    private fun runningRow(app: StatusApp, primary: ColorStateList?, secondary: ColorStateList?): RunningRow {
+    private fun runningRow(
+        app: StatusApp, n: Int, stacked: Boolean, primary: ColorStateList?, secondary: ColorStateList?
+    ): RunningRow {
         val ctx = requireContext()
         val density = resources.displayMetrics.density
         fun px(dp: Int) = (dp * density).toInt()
+        val narrow = n > 2 && !stacked
         val ringBg = GradientDrawable().apply { shape = GradientDrawable.OVAL }
         val ring = FrameLayout(ctx).apply {
             background = ringBg
             // Its own copy: one Drawable shared with the sidebar would follow whichever view drew it last.
-            addView(ImageView(ctx).apply { setImageDrawable(app.icon?.constantState?.newDrawable()?.mutate() ?: app.icon) }, FrameLayout.LayoutParams(px(24), px(24), Gravity.CENTER))
+            addView(ImageView(ctx).apply { setImageDrawable(app.icon?.constantState?.newDrawable()?.mutate() ?: app.icon) }, FrameLayout.LayoutParams(px(34), px(34), Gravity.CENTER))
         }
         val label = TextView(ctx).apply {
-            textSize = 15f
+            textSize = if (narrow) 15f else 17f
+            typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             primary?.let { setTextColor(it) }
         }
         val limit = TextView(ctx).apply {
-            textSize = 12f
+            textSize = 13f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             secondary?.let { setTextColor(it) }
         }
-        val texts = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(label)
-            addView(limit)
-        }
         val fps = TextView(ctx).apply {
-            textSize = 15f
+            textSize = if (narrow) 26f else 32f
+            typeface = Typeface.DEFAULT_BOLD
             fontFeatureSettings = "tnum"
+            maxLines = 1
             primary?.let { setTextColor(it) }
         }
         val root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = px(52)
-            setPadding(0, px(6), 0, px(6))
-            addView(ring, LinearLayout.LayoutParams(px(34), px(34)))
-            addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(12) })
-            addView(fps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = px(8) })
-            // TalkBack reads the row as one line: "Souls, 30 fps, Limit 30 fps".
+            orientation = LinearLayout.VERTICAL
+            val side = px(if (narrow) 12 else 16)
+            setPadding(side, px(18), side, px(16))
+            val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
+            val match = LinearLayout.LayoutParams.MATCH_PARENT
+            addView(ring, LinearLayout.LayoutParams(px(46), px(46)))
+            addView(label, LinearLayout.LayoutParams(match, wrap).apply { topMargin = px(14) })
+            addView(limit, LinearLayout.LayoutParams(match, wrap).apply { topMargin = px(2) })
+            addView(fps, LinearLayout.LayoutParams(match, wrap).apply { topMargin = px(18) })
+            // TalkBack reads the tile as one line: "Souls, 30 fps, Limit 30 fps".
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             isScreenReaderFocusable = true
-            ring.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            texts.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            fps.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            listOf(ring, label, limit, fps).forEach {
+                it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
         }
         return RunningRow(root, ringBg, label, limit, fps)
     }
 
+    /** "30 fps" with a big number and a small unit. */
+    private fun bigNumber(text: String): CharSequence {
+        val cut = text.indexOf(' ')
+        if (cut < 0) return text
+        return SpannableString(text).apply {
+            setSpan(RelativeSizeSpan(0.45f), cut, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
     private fun bindRunning(row: RunningRow, app: StatusApp) {
         val ctx = requireContext()
-        // Green ring = runs freely, amber = a frame-rate limit holds it (the orb's dot colours).
+        // Green ring = runs freely, amber = a frame-rate limit holds it (the sidebar's colours).
         val accent = ContextCompat.getColor(ctx, if (app.capped) R.color.status_capped else R.color.live)
         row.ring.setStroke((2 * resources.displayMetrics.density).toInt(), accent)
         val fpsText = app.fps?.let { getString(R.string.main_running_fps, it) } ?: getString(R.string.main_running_fps_unknown)
         val limitText = when {
             app.limit != null -> getString(R.string.main_running_limit, app.limit)
             app.capped -> getString(R.string.main_running_limit_on)
-            else -> null
+            else -> getString(R.string.main_running_no_limit)
         }
         row.label.text = app.label
         row.limit.text = limitText
-        row.limit.visibility = if (limitText == null) View.GONE else View.VISIBLE
-        row.fps.text = fpsText
-        row.root.contentDescription = listOfNotNull(
+        row.fps.text = bigNumber(fpsText)
+        row.root.contentDescription = listOf(
             app.label,
             if (app.fps != null) fpsText else getString(R.string.main_running_fps_unknown_desc),
             limitText,
@@ -345,23 +382,21 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     private fun refreshSetupFold(root: View, allReady: Boolean) {
         val summary = root.findViewById<View>(R.id.setupSummary)
         val rows = root.findViewById<View>(R.id.setupRows)
-        summary.visibility = if (allReady) View.VISIBLE else View.GONE
+        // Something missing: the rows stay open, so there is nothing to fold.
+        summary.isClickable = allReady
+        summary.isFocusable = allReady
         rows.visibility = if (!allReady || setupOpen) View.VISIBLE else View.GONE
-        root.findViewById<TextView>(R.id.setupSummaryText).text = getString(R.string.main_setup_all_set)
-        root.findViewById<TextView>(R.id.setupSummaryChevron).text = if (setupOpen) "\u25B4" else "\u25BE"
-        summary.contentDescription = getString(
+        root.findViewById<TextView>(R.id.setupSummaryText).apply {
+            setText(if (allReady) R.string.main_setup_all_set else R.string.main_setup_missing)
+            setTextColor(ContextCompat.getColor(requireContext(), if (allReady) R.color.live else R.color.status_capped))
+        }
+        root.findViewById<TextView>(R.id.setupSummaryChevron).apply {
+            text = if (setupOpen) "\u25B4" else "\u25BE"
+            visibility = if (allReady) View.VISIBLE else View.GONE
+        }
+        summary.contentDescription = if (!allReady) null else getString(
             if (setupOpen) R.string.main_setup_all_set_hide else R.string.main_setup_all_set_show
         )
-    }
-
-    private fun statusText(): String {
-        if (!ready()) return getString(R.string.main_needs_setup)
-        if (!prefs.bubbleEnabled) return getString(R.string.main_bubble_off)
-        val svc = ExtendService.instance ?: return getString(R.string.main_bubble_starting)
-        if (ExtendService.svc == null) return getString(R.string.main_bubble_starting)
-        val n = svc.sessionCountOrZero
-        return if (n > 0) requireContext().resources.getQuantityString(R.plurals.main_bubble_running, n, n)
-        else getString(R.string.main_bubble_empty)
     }
 
     private fun setupRow(
@@ -486,6 +521,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
 
     private companion object {
         const val KEY_SETUP_OPEN = "setupOpen"
-        const val KEY_TIPS_OPEN = "tipsOpen"
+        /** From this text size on the app tiles stand under each other. */
+        const val STACK_FONT_SCALE = 1.3f
     }
 }

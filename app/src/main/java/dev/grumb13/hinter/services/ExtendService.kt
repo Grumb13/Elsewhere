@@ -24,6 +24,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import dev.grumb13.hinter.MainActivity
 import dev.grumb13.hinter.Prefs
+import dev.grumb13.hinter.BuildConfig
 import dev.grumb13.hinter.R
 import dev.grumb13.hinter.bubble.BubbleController
 import dev.grumb13.hinter.lib.CrashLog
@@ -91,25 +92,10 @@ class ExtendService : Service(), BubbleController.Host {
             // Tagging with the installed versionCode tells Shizuku to kill and respawn the
             // daemon whenever that code has actually changed, so a new client never talks to
             // an old server stub.
-            .version(appVersionCode())
+            .version(BuildConfig.VERSION_CODE)
     }
 
-    private fun appVersionCode(): Int {
-        return try {
-            packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
-        } catch (e: Exception) {
-            1
-        }
-    }
-
-    private fun appVersionLabel(): String {
-        return try {
-            val info = packageManager.getPackageInfo(packageName, 0)
-            "${info.versionName ?: "?"} (${info.longVersionCode})"
-        } catch (_: Exception) {
-            "unknown"
-        }
-    }
+    private fun appVersionLabel() = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
 
     /**
      * Set in onDestroy. Shizuku keeps client connections in a static,

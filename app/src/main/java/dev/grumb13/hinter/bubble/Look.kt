@@ -1,5 +1,6 @@
 package dev.grumb13.hinter.bubble
 
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -11,8 +12,25 @@ import kotlin.math.roundToInt
  * panel redesign itself (floating bar, tongue, thin card border).
  */
 
-/** The colour themes. [YOU] takes the phone's own colours (Android 12+). */
-enum class LookTheme(val key: String) { GRAPHITE("graphite"), AMOLED("amoled"), LIGHT("light"), YOU("you") }
+/**
+ * The colour themes. [YOU] takes the phone's own colours (Android 12+). The ones
+ * with a [swatch] are made from a set of picked colours and follow light/dark mode.
+ */
+enum class LookTheme(val key: String, val swatch: Swatch? = null) {
+    GRAPHITE("graphite"), AMOLED("amoled"), LIGHT("light"), YOU("you"),
+    BERRY("berry", Swatch(0x3D425F, 0x7A7385, 0xAA9089, 0x987D8C, 0xCDC1C0)),
+    SAGE("sage", Swatch(0x394326, 0x5E6A4F, 0x9CB878, 0x5E6A4F, 0xFDF0EA)),
+    CURRANT("currant", Swatch(0x2C1D3B, 0x63356C, 0xD0D44B, 0xB93C4A, 0xFBF7CC)),
+    DAWN("dawn", Swatch(0x10182F, 0x455799, 0xE2A9CA, 0x455799, 0xFEF5EE)),
+    IVORY("ivory", Swatch(0x1A1712, 0x524841, 0xB5B1AD, 0x746E61, 0xD8D3CD)),
+    BISCUIT("biscuit", Swatch(0x0B1513, 0x5A4740, 0xD7A888, 0x298F60, 0xF1E9E6)),
+    WHEAT("wheat", Swatch(0x270601, 0xD4824C, 0xFECB92, 0x6499A7, 0xF5F3EA)),
+    ROSE("rose", Swatch(0x0A100E, 0x505950, 0xF29DBA, 0xC23036, 0xF0DFF1)),
+    AQUA("aqua", Swatch(0x013330, 0x1CB5B0, 0x79D7D4, 0x1CB5B0, 0xF8FCFF))
+}
+
+/** The colours (RGB) a theme is made from: [glow] is the accent on dark, [bold] the one on light. */
+data class Swatch(val dark: Int, val mid: Int, val glow: Int, val bold: Int, val light: Int)
 
 /** Corner shapes in dp: the bar, the panel card, the bar's tiles and the handle. */
 enum class Corners(val key: String, val barDp: Float, val cardDp: Float, val tileDp: Float, val handleDp: Float) {
@@ -108,7 +126,9 @@ data class LookSettings(
     val handleLenDp: Int = 72,
     val handleThickDp: Int = 10,
     /** The handle fades to [DIM_ALPHA] after a while without a touch. */
-    val dim: Boolean = false,
+    val dim: Boolean = true,
+    /** The handle moves a few pixels now and then, so it does not wear one spot of the screen. */
+    val shift: Boolean = true,
     /** App names under the apps (where no fps is shown). */
     val names: Boolean = false,
     val iconSize: IconSize = IconSize.M,
@@ -119,6 +139,16 @@ data class LookSettings(
 ) {
     /** Changes only the FPS text under sidebar icons; it never changes the 30 fps cap. */
     fun withFpsDisplay(enabled: Boolean): LookSettings = copy(showFps = enabled)
+
+    /** Reset on the Behavior page: what touches do goes back, the look stays. */
+    fun behaviorReset(): LookSettings = LookSettings().let {
+        copy(longPress = it.longPress, sensitivity = it.sensitivity, gripDp = it.gripDp,
+            haptics = it.haptics, outside = it.outside)
+    }
+
+    /** Reset on the Appearance page: the other way round. [shift] is a feature on the Settings page. */
+    fun appearanceReset(): LookSettings = LookSettings(longPress = longPress, sensitivity = sensitivity,
+        gripDp = gripDp, haptics = haptics, outside = outside, shift = shift)
 
     companion object {
         const val SEE_THROUGH_MAX = 40
@@ -131,6 +161,12 @@ data class LookSettings(
         const val SCRIM_MAX = 80
         const val DIM_ALPHA = 0.4f
         const val DIM_AFTER_MS = 3000L
+
+        const val SHIFT_EVERY_MS = 3 * 60_000L
+        private val SHIFT_STEPS_DP = intArrayOf(0, 2, 4, 2, 0, -2, -4, -2)
+
+        /** How far the handle sits from its own height at [step], in dp. */
+        fun shiftDp(step: Int): Int = SHIFT_STEPS_DP[step.mod(SHIFT_STEPS_DP.size)]
 
         private const val P = "look_"
         private const val COLOR_P = "look_color_"
@@ -167,6 +203,7 @@ data class LookSettings(
                 handleLenDp = int("handleLen", d.handleLenDp, LEN_MIN, LEN_MAX),
                 handleThickDp = int("handleThick", d.handleThickDp, THICK_MIN, THICK_MAX),
                 dim = bool("dim", d.dim),
+                shift = bool("shift", d.shift),
                 names = bool("names", d.names),
                 iconSize = pick("iconSize", IconSize.entries.toTypedArray(), { it.key }, d.iconSize),
                 panelSize = pick("panelSize", PanelSize.entries.toTypedArray(), { it.key }, d.panelSize),
@@ -199,6 +236,7 @@ data class LookSettings(
         m[P + "handleLen"] = handleLenDp
         m[P + "handleThick"] = handleThickDp
         m[P + "dim"] = dim
+        m[P + "shift"] = shift
         m[P + "names"] = names
         m[P + "iconSize"] = iconSize.key
         m[P + "panelSize"] = panelSize.key
@@ -214,7 +252,7 @@ data class LookSettings(
         ", see-through $seeThrough %, corners ${corners.key}, stripe ${stripeShow.key}/${stripeColor.key}/${stripeStyle.key}" +
         ", fps label ${onOff(showFps)}, ring by fps ${onOff(ringFps)}, names ${onOff(names)}, icons ${iconSize.key}" +
         "; handle ${handleLenDp}x$handleThickDp dp, grip $gripDp dp, swipe ${sensitivity.key}" +
-        ", long-press ${longPress.key}, lock ${onOff(lock)}, dim ${onOff(dim)}, haptics ${onOff(haptics)}, animations ${anim.key}" +
+        ", long-press ${longPress.key}, lock ${onOff(lock)}, dim ${onOff(dim)}, shift ${onOff(shift)}, haptics ${onOff(haptics)}, animations ${anim.key}" +
         "; panel ${panelSize.key}, darken ${if (scrimPercent < 0) "theme" else "$scrimPercent %"}, outside ${outside.key}"
 
     private fun onOff(b: Boolean) = if (b) "on" else "off"
@@ -326,13 +364,58 @@ data class Palette(
             }
         }
 
+        /** A theme made from [w]. Every colour that carries meaning is moved until it reads on its fills. */
+        fun from(w: Swatch, night: Boolean): Palette {
+            val black = 0xFF000000.toInt()
+            val white = 0xFFFFFFFF.toInt()
+            val light = w.light or black
+            val mid = w.mid or black
+            if (night) {
+                var bar = w.dark or black
+                while (luminance(bar) > 0.02f) bar = blend(bar, black, 0.1f)
+                val tile = blend(bar, mid, 0.22f)
+                val fills = listOf(bar, tile)
+                val accent = accentFor(w.glow or black, fills)
+                val card = blend(bar, mid, 0.10f)
+                val g = graphite(true)
+                return g.copy(
+                    bar = bar, text = readable(light, fills, 4.5f), tile = tile, dock = blend(bar, mid, 0.10f),
+                    accent = accent, ink = contrastInk(accent), frame = accent,
+                    live = readable(g.live, fills, 3f), capped = readable(g.capped, fills, 3f),
+                    asleep = readable(g.asleep, fills, 3f), stalled = readable(g.stalled, fills, 3f),
+                    close = readable(g.close, fills, 3f),
+                    card = card, cardText = readable(light, listOf(card), 7f),
+                    cardMuted = readable(blend(light, card, 0.35f), listOf(card), 4.5f),
+                    line = withAlpha(accent, 0x24), track = blend(bar, mid, 0.35f),
+                    wall = blend(bar, mid, 0.55f)
+                )
+            }
+            val tile = blend(light, mid, 0.18f)
+            val fills = listOf(light, tile)
+            val accent = accentFor(w.bold or black, fills)
+            val card = blend(light, white, 0.55f)
+            val dark = w.dark or black
+            return LIGHT.copy(
+                bar = light, text = readable(dark, fills, 4.5f), tile = tile, dock = blend(light, mid, 0.08f),
+                accent = accent, ink = contrastInk(accent), frame = accent,
+                live = readable(LIGHT.live, fills, 3f), capped = readable(LIGHT.capped, fills, 3f),
+                asleep = readable(LIGHT.asleep, fills, 3f), stalled = readable(LIGHT.stalled, fills, 3f),
+                close = readable(LIGHT.close, fills, 3f),
+                card = card, cardText = readable(dark, listOf(card), 7f),
+                cardMuted = readable(blend(dark, card, 0.35f), listOf(card), 4.5f),
+                line = withAlpha(dark, 0x1A), track = blend(light, mid, 0.35f),
+                wall = blend(light, mid, 0.45f)
+            )
+        }
+
         /** The palette for [s]: theme, own colours, see-through and darkness. [sys] = null below Android 12. */
         fun of(s: LookSettings, night: Boolean, sys: SystemColors?): Palette {
-            val base = when (s.theme) {
+            val base = s.theme.swatch?.let { from(it, night) } ?: when (s.theme) {
                 LookTheme.GRAPHITE -> graphite(night)
                 LookTheme.AMOLED -> AMOLED
                 LookTheme.LIGHT -> LIGHT
                 LookTheme.YOU -> if (sys != null) you(sys, night) else graphite(night)
+                else -> graphite(night)
             }
             var p = base
             s.colors.forEach { (k, v) ->
@@ -467,12 +550,36 @@ fun withAlpha(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) s
 fun contrastInk(c: Int): Int {
     val dark = 0xFF111111.toInt()
     val light = 0xFFFFFFFF.toInt()
-    fun ratio(foreground: Int): Float {
-        val fg = luminance(foreground)
-        val bg = luminance(c)
-        return (maxOf(fg, bg) + 0.05f) / (minOf(fg, bg) + 0.05f)
+    return if (contrast(dark, c) >= contrast(light, c)) dark else light
+}
+
+/** [c] as an accent: seen on [fills] (3:1), and [contrastInk] reads on it (4.5:1). */
+fun accentFor(c: Int, fills: List<Int>): Int {
+    val towards = if (fills.all { luminance(it) < 0.18f }) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+    var out = readable(c, fills, 3f)
+    repeat(20) {
+        if (contrast(contrastInk(out), out) >= 4.5f) return out
+        out = blend(out, towards, 0.04f)
     }
-    return if (ratio(dark) >= ratio(light)) dark else light
+    return out
+}
+
+/** WCAG contrast between two opaque colours, 1..21. */
+fun contrast(a: Int, b: Int): Float {
+    val la = luminance(a)
+    val lb = luminance(b)
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+/** [c], moved towards white (on dark [fills]) or black until it has [min] contrast on all of them. */
+fun readable(c: Int, fills: List<Int>, min: Float): Int {
+    val towards = if (fills.all { luminance(it) < 0.18f }) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+    var out = c
+    repeat(40) {
+        if (fills.all { f -> contrast(out, f) >= min }) return out
+        out = blend(out, towards, 0.08f)
+    }
+    return towards
 }
 
 /** Relative luminance 0..1 (sRGB, WCAG). */
@@ -509,4 +616,4 @@ fun hsv(h: Float, s: Float, v: Float): Int {
 }
 
 /** "#RRGGBB" for [c]. */
-fun hex(c: Int): String = String.format("#%06X", c and 0xFFFFFF)
+fun hex(c: Int): String = String.format(Locale.ROOT, "#%06X", c and 0xFFFFFF)

@@ -1,13 +1,18 @@
 <resources>
-    <string name="nav_status">Status</string>
+    <string name="nav_status">Home</string>
     <string name="nav_appearance">Appearance</string>
+    <string name="nav_performance">Performance</string>
+    <string name="nav_behavior">Behavior</string>
     <string name="nav_settings">Settings</string>
     <string name="url_shizuku">https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api</string>
     <string name="package_shizuku">moe.shizuku.privileged.api</string>
 
     <!-- Main screen -->
     <string name="main_setup_title">Setup</string>
-    <string name="main_running_title">In the bubble now</string>
+    <string name="main_running_title">In the bubble</string>
+    <string name="main_running_none">No apps running</string>
+    <string name="main_running_off">Bubble off</string>
+    <string name="main_running_no_limit">No limit</string>
     <string name="awake_not_possible">Not possible on this phone: the bubble sleeps with the screen.</string>
     <string name="main_running_fps">%1$d fps</string>
     <string name="main_running_fps_unknown">– fps</string>
@@ -20,25 +25,17 @@
     <string name="main_action_open">Open</string>
     <string name="main_action_allow">Allow</string>
     <string name="main_show_bubble">Show bubble</string>
-    <string name="main_orb_on">ON</string>
-    <string name="main_orb_off">OFF</string>
-    <string name="main_hero_on">The bubble is on</string>
-    <string name="main_hero_off">The bubble is off</string>
-    <string name="main_hero_tap_start">Tap to start</string>
-    <string name="main_hero_tap_stop">Tap to stop</string>
-    <string name="main_needs_setup_below">Finish the setup below first.</string>
-    <string name="main_setup_all_set">✓ Shizuku · ✓ Permission · ✓ Overlay</string>
+    <string name="main_setup_all_set">✓ Ready</string>
+    <string name="main_setup_missing">Action needed</string>
     <string name="main_setup_all_set_show">All set up. Tap to show the details.</string>
     <string name="main_setup_all_set_hide">All set up. Tap to hide the details.</string>
     <string name="tips_title">Tips for your phone</string>
     <string name="tips_title_brand">Tips for %1$s phones</string>
-    <string name="tips_show">%1$s. Tap to show them.</string>
-    <string name="tips_hide">%1$s. Tap to hide them.</string>
     <string name="tips_bullet">• %1$s</string>
     <string name="tips_body">%1$s\n\n%2$s</string>
     <string name="tips_samsung_sleep">Settings → Battery → Background usage limits (older phones: Battery and device care → Battery): add Elsewhere and Shizuku to Never sleeping apps, keep them out of Sleeping apps and Deep sleeping apps, and set both to Unrestricted.</string>
     <string name="tips_samsung_games">Samsung\'s game service can switch a game\'s mode by itself, which drops a frame-rate limit. Elsewhere notices it within about 20 seconds and sets the limit again.</string>
-    <string name="tips_samsung_edge">If the Edge panel handle sits on the same edge as Elsewhere\'s sidebar handle, put one of them on the other side or at another height (Appearance → Sidebar), so each swipe reaches the one you mean.</string>
+    <string name="tips_samsung_edge">If the Edge panel handle sits on the same edge as Elsewhere\'s sidebar handle, put one of them on the other side or at another height (Appearance → Handle position), so each swipe reaches the one you mean.</string>
     <string name="tips_xiaomi_autostart">Allow Autostart for Elsewhere and Shizuku, and set their Battery saver to No restrictions.</string>
     <string name="tips_xiaomi_popups">In Elsewhere\'s Other permissions, allow Display pop-up windows while running in the background.</string>
     <string name="tips_oppo_background">In each app\'s Battery usage, allow background activity and auto launch for Elsewhere and Shizuku.</string>
@@ -46,13 +43,9 @@
     <string name="tips_all_battery">Let Elsewhere and Shizuku run in the background without battery restrictions (Settings → Apps → the app → Battery).</string>
     <string name="tips_all_shizuku">Without root, Shizuku stops when the phone restarts. Open Shizuku and start it again; Elsewhere connects by itself.</string>
     <string name="tips_names_differ">Setting names differ between phones and Android versions.</string>
-    <string name="main_bubble_off">The bubble is off.</string>
+    <string name="main_bubble_off">Turn the bubble on to use other apps in it.</string>
     <string name="main_bubble_starting">Starting…</string>
     <string name="main_bubble_empty">Swipe inward from the edge handle to add an app.</string>
-    <plurals name="main_bubble_running">
-        <item quantity="one">%d app running in the bubble.</item>
-        <item quantity="other">%d apps running in the bubble.</item>
-    </plurals>
     <string name="main_needs_setup">Finish the setup above first.</string>
     <string name="main_logs">Logs</string>
     <string name="main_version">Version %1$s</string>
@@ -63,7 +56,6 @@
     </plurals>
     <string name="action_turn_off">Turn off</string>
     <string name="action_cancel">Cancel</string>
-    <string name="main_perf_title">Performance</string>
     <string name="main_perf_res">Resolution in the bubble</string>
     <string name="main_perf_res_desc">Games draw fewer pixels in the panel; full screen is always 100 %. Off = 100 %. Applies to games you add after the change, and each app can have its own choice in its menu. Apps that are not games keep 100 %.</string>
     <string name="main_perf_res_value">%1$d %%</string>
@@ -83,8 +75,6 @@
     <string name="main_perf_steady_no">Not supported on this phone</string>
     <string name="main_perf_foot">Frames per second; off = no limit from Elsewhere. Full screen never has a limit. Uses Android\'s Game Mode, so apps that are not games keep full speed. Each app can have its own choice in its menu in the bubble.</string>
     <string name="main_fps_limit_unsupported">Requires Android 13 or higher (Android Game Mode).</string>
-    <string name="main_display_title">Display</string>
-    <string name="main_panel_title">Panel</string>
     <string name="main_drag_away">When an app goes to the background</string>
     <string name="main_drag_away_desc">Dragged to the bottom, or Hide, while other apps are in the bubble.</string>
     <string name="main_drag_away_close">Close the panel</string>
@@ -114,6 +104,8 @@
 
     <!-- Bubble -->
     <string name="bubble_add_app">Add app</string>
+    <string name="bubble_move_up">Move up</string>
+    <string name="bubble_move_down">Move down</string>
     <string name="bubble_minimize">Minimize</string>
     <string name="bubble_open_full_screen">Open in full screen</string>
     <string name="bubble_black_video_hint">Still seeing black? Try Open in full screen. Some videos require it.</string>
@@ -278,11 +270,10 @@
     <string name="action_apply">Apply</string>
     <string name="look_title">Appearance</string>
     <string name="look_reset">Reset</string>
-    <string name="look_reset_title">Reset appearance?</string>
-    <string name="look_reset_message">Restore all sidebar, handle, panel, and color settings to their defaults.</string>
+    <string name="page_reset_title">Reset %1$s?</string>
+    <string name="look_reset_message">Restores the theme, colors, sidebar, handle look and position, panel and motion. What touches do stays as it is.</string>
     <string name="look_section_theme">Theme and shape</string>
     <string name="look_section_status_colors">App status colors</string>
-    <string name="look_section_colors_all">Colors</string>
     <string name="look_colors_title">All colors</string>
     <plurals name="look_colors_closed">
         <item quantity="one">%1$d color for the overlay and the app status. Tap to show it.</item>
@@ -294,13 +285,21 @@
     <string name="look_section_sidebar">Sidebar</string>
     <string name="look_section_handle">Handle</string>
     <string name="look_section_panel">Panel</string>
-    <string name="look_section_interaction">Interaction</string>
     <string name="look_theme">Theme</string>
     <string name="look_theme_desc">Changes the sidebar and panel colors; the app screen follows Android.</string>
     <string name="look_theme_graphite">Graphite</string>
     <string name="look_theme_amoled">AMOLED black</string>
     <string name="look_theme_light">Light</string>
     <string name="look_theme_you">Material You</string>
+    <string name="look_theme_berry">Berry dust</string>
+    <string name="look_theme_sage">Old sage</string>
+    <string name="look_theme_currant">Blackcurrant</string>
+    <string name="look_theme_dawn">Dawning</string>
+    <string name="look_theme_ivory">Dry ivory</string>
+    <string name="look_theme_biscuit">Chai and biscuit</string>
+    <string name="look_theme_wheat">Dry grass</string>
+    <string name="look_theme_rose">Rosemerta</string>
+    <string name="look_theme_aqua">Aquatic</string>
     <string name="look_corners">Corners</string>
     <string name="look_corners_desc">Shape of the handle, bar, tiles and panel.</string>
     <string name="look_round">Round</string>
@@ -351,7 +350,7 @@
     <string name="look_one">One stripe</string>
     <string name="look_dots">Dots</string>
     <string name="look_fps_display">FPS text</string>
-    <string name="look_fps_display_desc">Show the FPS number under sidebar icons. This does not change the frame-rate limits in Settings.</string>
+    <string name="look_fps_display_desc">Show the FPS number under sidebar icons. This does not change the frame-rate limits in Performance.</string>
     <string name="look_fps_ring">Ring follows FPS</string>
     <string name="look_fps_ring_desc">Fill the ring in proportion to the frame rate.</string>
     <string name="look_app_names">App names</string>
@@ -378,6 +377,8 @@
 
     <string name="look_dim">Dim idle handle</string>
     <string name="look_dim_desc">Dim the handle after 3 seconds without use.</string>
+    <string name="look_shift">OLED burn-in protection</string>
+    <string name="look_shift_desc">Moves the sidebar handle a few pixels every few minutes, so it does not burn into an OLED screen.</string>
     <string name="look_normal">Normal</string>
     <string name="look_backdrop">Backdrop darkness</string>
     <string name="look_backdrop_desc">How strongly the open panel darkens the screen behind it.</string>
@@ -404,4 +405,15 @@
         <item quantity="one">%d app running</item>
         <item quantity="other">%d apps running</item>
     </plurals>
+
+    <!-- The five pages. -->
+    <string name="look_section_motion">Panel and motion</string>
+    <string name="performance_section_limits">Frame-rate limits</string>
+    <string name="performance_section_games">Games in the panel</string>
+    <string name="performance_reset_message">Restores the frame-rate limits, the resolution, 60 Hz and steady performance. Choices made in an app\'s own menu stay.</string>
+    <string name="settings_section_screen">Screen protection</string>
+    <string name="look_section_place">Handle position</string>
+    <string name="behavior_section_touch">Touch and sidebar</string>
+    <string name="behavior_section_apps">Apps in the bubble</string>
+    <string name="behavior_reset_message">Restores touch, panel and app behavior on this page.</string>
 </resources>

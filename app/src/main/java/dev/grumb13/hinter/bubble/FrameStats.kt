@@ -108,21 +108,21 @@ class FrameStats {
      * With [wallNowMs] (System.currentTimeMillis at [nowNs]) each long gap also
      * names its time of day.
      */
-    fun summary(wallNowMs: Long? = null, nowNs: Long = lastNs): String? {
-        val trailingMs = if (frames > 0 && nowNs > lastNs) (nowNs - lastNs) / 1_000_000L else 0L
-        if (frames < MIN_FRAMES) {
-            if (frames > 0 && trailingMs >= MIN_TRAILING_FREEZE_MS) {
-                return "$frames frames before trailing silence $trailingMs ms"
-            }
-            return null
-        }
-        val gaps = frames - 1
+    fun summary(wallNowMs: Long? = null, nowNs: Long = lastNs): String? = describe(snapshot(), wallNowMs, nowNs)
+
+    /**
+     * The numbers behind [summary], in the order the Rust reader (native/frames.rs) also uses:
+     * 0 frames, 1 first ns, 2 last ns, 3 typical, 4 p95, 5 p99, 6 hitch limit, 7 hitches,
+     * 8 gaps > 50 ms, 9 worst, 10 composed gaps, 11 of them > 50 ms, 12 composed worst,
+     * 13 delays, 14 delay p50, 15 delay p95, 16 delay worst, 17 long gaps listed,
+     * then [TOP_GAPS] times gap ms, arrival ns, composed gap ms.
+     */
+    fun snapshot(): LongArray {
+        val gaps = maxOf(frames - 1, 0)
         val typical = percentile(gapsMs, gaps, 50)
         // p95/p99 show slow stretches the median hides; a screen switching
         // between 120 and 60 Hz makes 17 ms gaps "hitches" against an 8 ms
         // median, so read hitches together with these and the > 50 ms count.
-        val p95 = percentile(gapsMs, gaps, 95)
-        val p99 = percentile(gapsMs, gaps, 99)
         val hitchOver = maxOf(typical * 2, MIN_HITCH_MS)
         var hitches = 0
         var over50 = 0
@@ -130,43 +130,31 @@ class FrameStats {
             if (ms > hitchOver) hitches += gapsMs[ms]
             if (ms > 50) over50 += gapsMs[ms]
         }
-        val secs = (lastNs - firstNs) / 1e9
-        val fps = if (secs > 0) gaps / secs else 0.0
-        val line = StringBuilder(
-            String.format(
-                Locale.ROOT,
-                "%d frames in %.1f s (%.1f fps), callback gaps: typical %d ms, p95 %d ms, p99 %d ms, hitches (gap > %d ms) %d, gaps > 50 ms %d, worst %d ms",
-                frames, secs, fps, typical, p95, p99, hitchOver, hitches, over50, worstMs
-            )
-        )
-        if (madeGaps > 0) {
-            line.append("; composed timestamp gaps: > 50 ms ").append(madeOver50).append(", worst ").append(madeWorstMs).append(" ms")
-            if (delays > 0) {
-                line.append("; delivery (callback - composed): p50 ").append(percentile(delayMs, delays, 50))
-                    .append(" ms, p95 ").append(percentile(delayMs, delays, 95))
-                    .append(" ms, max ").append(delayWorstMs).append(" ms")
-            } else {
-                line.append("; delivery (callback - composed): n/a")
-            }
+        val out = LongArray(TOP_AT + 3 * TOP_GAPS)
+        out[0] = frames.toLong()
+        out[1] = firstNs
+        out[2] = lastNs
+        out[3] = typical.toLong()
+        out[4] = percentile(gapsMs, gaps, 95).toLong()
+        out[5] = percentile(gapsMs, gaps, 99).toLong()
+        out[6] = hitchOver.toLong()
+        out[7] = hitches.toLong()
+        out[8] = over50.toLong()
+        out[9] = worstMs
+        out[10] = madeGaps.toLong()
+        out[11] = madeOver50.toLong()
+        out[12] = madeWorstMs
+        out[13] = delays.toLong()
+        out[14] = percentile(delayMs, delays, 50).toLong()
+        out[15] = percentile(delayMs, delays, 95).toLong()
+        out[16] = delayWorstMs
+        out[17] = topCount.toLong()
+        for (i in 0 until topCount) {
+            out[TOP_AT + 3 * i] = topGapMs[i]
+            out[TOP_AT + 3 * i + 1] = topEndNs[i]
+            out[TOP_AT + 3 * i + 2] = topMadeMs[i]
         }
-        if (topCount > 0) {
-            val clock = wallNowMs?.let { SimpleDateFormat("HH:mm:ss", Locale.ROOT) }
-            line.append("; longest gaps: ")
-            for (i in 0 until topCount) {
-                if (i > 0) line.append(", ")
-                line.append(topGapMs[i]).append(" ms at ")
-                if (clock != null) {
-                    val wall = wallNowMs - (nowNs - topEndNs[i]) / 1_000_000L
-                    line.append(clock.format(Date(wall))).append(' ')
-                }
-                line.append(String.format(Locale.ROOT, "+%.1f s", (topEndNs[i] - firstNs) / 1e9))
-                if (topMadeMs[i] >= 0) line.append(" (composed ").append(topMadeMs[i]).append(" ms)")
-            }
-        }
-        if (trailingMs > 50L) {
-            line.append("; trailing silence ").append(trailingMs).append(" ms")
-        }
-        return line.toString()
+        return out
     }
 
     fun reset() {
@@ -196,6 +184,61 @@ class FrameStats {
     }
 
     companion object {
+        private const val TOP_AT = 18
+
+        /** The log line for a [snapshot]; see [summary]. */
+        fun describe(s: LongArray, wallNowMs: Long?, nowNs: Long): String? {
+            val frames = s[0]
+            val firstNs = s[1]
+            val lastNs = s[2]
+            val trailingMs = if (frames > 0 && nowNs > lastNs) (nowNs - lastNs) / 1_000_000L else 0L
+            if (frames < MIN_FRAMES) {
+                if (frames > 0 && trailingMs >= MIN_TRAILING_FREEZE_MS) {
+                    return "$frames frames before trailing silence $trailingMs ms"
+                }
+                return null
+            }
+            val gaps = frames - 1
+            val secs = (lastNs - firstNs) / 1e9
+            val fps = if (secs > 0) gaps / secs else 0.0
+            val line = StringBuilder(
+                String.format(
+                    Locale.ROOT,
+                    "%d frames in %.1f s (%.1f fps), callback gaps: typical %d ms, p95 %d ms, p99 %d ms, hitches (gap > %d ms) %d, gaps > 50 ms %d, worst %d ms",
+                    frames, secs, fps, s[3], s[4], s[5], s[6], s[7], s[8], s[9]
+                )
+            )
+            if (s[10] > 0) {
+                line.append("; composed timestamp gaps: > 50 ms ").append(s[11]).append(", worst ").append(s[12]).append(" ms")
+                if (s[13] > 0) {
+                    line.append("; delivery (callback - composed): p50 ").append(s[14])
+                        .append(" ms, p95 ").append(s[15])
+                        .append(" ms, max ").append(s[16]).append(" ms")
+                } else {
+                    line.append("; delivery (callback - composed): n/a")
+                }
+            }
+            val topCount = s[17].toInt()
+            if (topCount > 0) {
+                val clock = wallNowMs?.let { SimpleDateFormat("HH:mm:ss", Locale.ROOT) }
+                line.append("; longest gaps: ")
+                for (i in 0 until topCount) {
+                    if (i > 0) line.append(", ")
+                    line.append(s[TOP_AT + 3 * i]).append(" ms at ")
+                    if (clock != null) {
+                        val wall = wallNowMs - (nowNs - s[TOP_AT + 3 * i + 1]) / 1_000_000L
+                        line.append(clock.format(Date(wall))).append(' ')
+                    }
+                    line.append(String.format(Locale.ROOT, "+%.1f s", (s[TOP_AT + 3 * i + 1] - firstNs) / 1e9))
+                    if (s[TOP_AT + 3 * i + 2] >= 0) line.append(" (composed ").append(s[TOP_AT + 3 * i + 2]).append(" ms)")
+                }
+            }
+            if (trailingMs > 50L) {
+                line.append("; trailing silence ").append(trailingMs).append(" ms")
+            }
+            return line.toString()
+        }
+
         const val MAX_BUCKET = 1000
         const val MIN_FRAMES = 30
         const val MIN_HITCH_MS = 4

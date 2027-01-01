@@ -43,6 +43,25 @@ class ClientCleanupTrackerTest {
     private fun ClientCleanupTracker.run(cmd: String, out: String?) = noteCommand(CommandPolicy.tokenize(cmd), out)
 
     @Test
+    fun lostMutationRepliesStillNeedUndoAfterClientDeath() {
+        for (error in listOf("Error: command timed out", "Error: incomplete command output")) {
+            val t = ClientCleanupTracker()
+            val game = "/system/bin/cmd game"
+            val audio = "/system/bin/cmd appops"
+            t.run("$game list-modes $pkg", "current mode: battery")
+            t.run("$game set --fps 30 $pkg", error)
+            t.run("$audio get $pkg PLAY_AUDIO", "PLAY_AUDIO: foreground")
+            t.run("$audio set $pkg PLAY_AUDIO ignore", error)
+            t.run("$audio set $pkg PLAY_AUDIO foreground", error)
+            t.run("$game reset $pkg", error)
+            assertEquals(listOf("$audio set $pkg PLAY_AUDIO foreground", "$game mode battery $pkg", "$game reset $pkg"), t.cleanupCommands())
+            t.run("$audio set $pkg PLAY_AUDIO foreground", "")
+            t.run("$game reset $pkg", "")
+            assertTrue(t.cleanupCommands().isEmpty())
+        }
+    }
+
+    @Test
     fun deathRestoresOnlySuccessfulMutesWithKnownPriorMode() {
         val t = ClientCleanupTracker()
         val cmd = "/system/bin/cmd appops"
@@ -80,6 +99,16 @@ class ClientCleanupTrackerTest {
     }
 
     @Test
+    fun unconfirmedAcquireNeedsCleanupUntilReleaseIsConfirmed() {
+        val t = ClientCleanupTracker()
+        t.run(AwakeLocks.acquire(7), "Error: command timed out")
+        t.run(AwakeLocks.release(7), "Error: incomplete command output")
+        assertEquals(listOf(AwakeLocks.release(7)), t.cleanupCommands())
+        t.run(AwakeLocks.release(7), "released")
+        assertTrue(t.cleanupCommands().isEmpty())
+    }
+
+    @Test
     fun failedAcquireIsNotTracked() {
         val t = ClientCleanupTracker()
         t.run(AwakeLocks.acquire(7), "Error: java.lang.SecurityException")
@@ -114,6 +143,51 @@ class ClientCleanupTrackerTest {
         val t = ClientCleanupTracker()
         t.run("/system/bin/cmd game set --fps 30 $pkg", "Package $pkg is not of game type")
         assertTrue(t.cleanupCommands().isEmpty())
+    }
+
+    @Test
+    fun modeRestoreLeavesOnlyResetForWatchdog() {
+        val t = ClientCleanupTracker()
+        t.run("/system/bin/cmd game list-modes $pkg", "current mode: battery")
+        t.run("/system/bin/cmd game set --fps 30 $pkg", "")
+        t.run("/system/bin/cmd game mode battery $pkg", "")
+        t.run("/system/bin/cmd game reset $pkg", "Error: failed")
+        assertEquals(listOf("/system/bin/cmd game reset $pkg"), t.cleanupCommands())
+    }
+
+    @Test
+    fun watchdogTriesAFailedResetAgainWithoutReplayingTheMode() {
+        val t = ClientCleanupTracker()
+        t.run("/system/bin/cmd game list-modes $pkg", "current mode: battery")
+        t.run("/system/bin/cmd game set --fps 30 $pkg", "")
+        t.run("/system/bin/cmd game mode battery $pkg", "")
+        val commands = ArrayList<String>()
+        val outcome = t.cleanup(2) { c -> commands += c; if (commands.size == 1) "Failed: busy" else "" }
+        assertEquals(List(2) { "/system/bin/cmd game reset $pkg" }, commands)
+        assertEquals(CleanupOutcome(1, 0), outcome)
+    }
+
+    @Test
+    fun aRefusedModeStillLiftsTheCap() {
+        val t = ClientCleanupTracker()
+        t.run("/system/bin/cmd game list-modes $pkg", "current mode: battery")
+        t.run("/system/bin/cmd game set --fps 30 $pkg", "")
+        val mode = "/system/bin/cmd game mode battery $pkg"
+        val reset = "/system/bin/cmd game reset $pkg"
+        val commands = ArrayList<String>()
+        val outcome = t.cleanup(2) { c -> commands += c; if (c == mode) "Error: failed" else "" }
+        assertEquals(listOf(mode, mode, reset), commands)
+        assertEquals(CleanupOutcome(2, 1), outcome)
+    }
+
+    @Test
+    fun eachKindOfCommandIsJudgedByItsOwnAnswer() {
+        val t = ClientCleanupTracker()
+        t.run(AwakeLocks.acquire(7), held)
+        t.run("/system/bin/cmd appops get $pkg PLAY_AUDIO", "PLAY_AUDIO: allow")
+        t.run("/system/bin/cmd appops set $pkg PLAY_AUDIO ignore", "")
+        assertEquals(CleanupOutcome(2, 0), t.cleanup(1) { if ("wakelock" in it) held else "" })
+        assertEquals(CleanupOutcome(2, 2), t.cleanup(1) { if ("wakelock" in it) "" else "Unknown operation" })
     }
 
     @Test

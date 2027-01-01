@@ -16,12 +16,14 @@ val hasReleaseSigning = releaseKeystorePath != null &&
     !releaseKeyAlias.isNullOrEmpty() &&
     !releaseKeyPassword.isNullOrEmpty()
 val signReleaseWithDebug = providers.gradleProperty("signReleaseWithDebug").orNull == "true"
+val omitLabReader = providers.gradleProperty("omitLabReader").orNull == "true"
 
 android {
     namespace = "dev.grumb13.hinter"
     compileSdk = 37
 
     buildFeatures {
+        buildConfig = true
         aidl = true
         resValues = true
     }
@@ -35,8 +37,8 @@ android {
         applicationId = "dev.grumb13.elsewhere"
         minSdk = 29
         targetSdk = 37
-        versionCode = 103
-        versionName = "2.0.0"
+        versionCode = 114
+        versionName = "2.1.0"
 
         resValue("string", "app_name", "Elsewhere")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -85,6 +87,19 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("compat") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+        }
+        // Side-by-side phone builds, never published.
+        create("lab") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-hybrid-14"
+            resValue("string", "app_name", "Elsewhere Hybrid")
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -93,6 +108,11 @@ android {
     }
 
     sourceSets {
+        if (providers.gradleProperty("engineProbe").orNull == "true") {
+            getByName("debug").jniLibs.srcDir(layout.buildDirectory.dir("engineProbe").get().asFile)
+        }
+        for (type in if (omitLabReader) listOf("release") else listOf("debug", "lab", "release"))
+            getByName(type).jniLibs.srcDir(layout.buildDirectory.dir("rustJni").get().asFile)
         getByName("main") {
             aidl.directories.add("aidl")
         }
@@ -105,6 +125,26 @@ android {
         includeInBundle = false
     }
 }
+
+// Every lab build given to a phone needs a higher number than the last: Shizuku only replaces the
+// helper process (RootService) when the number changes.
+androidComponents {
+    onVariants(selector().withBuildType("lab")) { v -> v.outputs.forEach { it.versionCode.set(113) } }
+}
+
+val buildLabReader by tasks.registering(Exec::class) {
+    workingDir(rootDir)
+    commandLine("bash", "native/build.sh")
+    inputs.files(rootProject.file("native/build.sh"), rootProject.file("native/reader.rs"))
+    inputs.files(rootProject.file("native/kernels.rs"), rootProject.file("native/frames.rs"), rootProject.file("native/panel.rs"), rootProject.file("native/arrays.c"))
+    outputs.dir(layout.buildDirectory.dir("rustJni"))
+}
+
+tasks.matching {
+    it.name in setOf("mergeReleaseJniLibFolders", "preReleaseBuild") ||
+        (!omitLabReader && it.name in setOf("mergeDebugJniLibFolders", "preDebugBuild", "mergeLabJniLibFolders", "preLabBuild"))
+}
+    .configureEach { dependsOn(buildLabReader) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)

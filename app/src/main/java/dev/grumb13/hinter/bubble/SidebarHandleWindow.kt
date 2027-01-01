@@ -87,6 +87,26 @@ class SidebarHandleWindow(
         }
     }
 
+    private var shiftStep = 0
+    private val shiftPx: Int get() = if (look.shift) ctx.dp(LookSettings.shiftDp(shiftStep)) else 0
+    private val shiftNow = object : Runnable {
+        override fun run() {
+            if (!look.shift || !isShowing) return
+            // Never under a finger.
+            if (downAt == null && !dragging) {
+                shiftStep++
+                place()
+                updateLayout()
+            }
+            view.postDelayed(this, LookSettings.SHIFT_EVERY_MS)
+        }
+    }
+
+    private fun armShift() {
+        view.removeCallbacks(shiftNow)
+        if (look.shift && isShowing) view.postDelayed(shiftNow, LookSettings.SHIFT_EVERY_MS)
+    }
+
     init {
         view.contentDescription = ctx.getString(R.string.sidebar_handle)
         drawable.callback = view
@@ -110,6 +130,7 @@ class SidebarHandleWindow(
             place()
             updateLayout()
             wake()
+            armShift()
         }
     }
 
@@ -137,7 +158,10 @@ class SidebarHandleWindow(
         view.alpha = 1f
         view.scaleX = 1f
         lastError = OverlayWindows.add(wm, view, params)
-        if (lastError == null) wake()
+        if (lastError == null) {
+            wake()
+            armShift()
+        }
         return lastError == null
     }
 
@@ -145,6 +169,7 @@ class SidebarHandleWindow(
         cancelGesture()
         view.animate().cancel()
         view.removeCallbacks(dimNow)
+        view.removeCallbacks(shiftNow)
         view.removeCallbacks(longPressAction)
         view.scaleX = 1f
         OverlayWindows.remove(wm, view)
@@ -210,7 +235,7 @@ class SidebarHandleWindow(
         val insets = OverlayWindows.systemInsets(wm, ctx)
         val c = if (landscape(screen) && !centreLandscape.isNaN()) centreLandscape else centreFraction
         params.x = if (onRight) (screen.x - insets.right - winW).coerceAtLeast(insets.left) else insets.left
-        params.y = clampY((c * screen.y).toInt() - winH / 2, screen.y, insets)
+        params.y = clampY((c * screen.y).toInt() - winH / 2 + shiftPx, screen.y, insets)
     }
 
     private fun clampY(y: Int, screenH: Int, insets: Rect = OverlayWindows.systemInsets(wm, ctx)): Int {
@@ -305,7 +330,7 @@ class SidebarHandleWindow(
                         dragging = false
                         view.pivotX = if (onRight) winW.toFloat() else 0f
                         view.animate().scaleX(1f).setDuration(look.anim.durationMillis(140L)).start()
-                        val c = (params.y + winH / 2f) / screen.y
+                        val c = (params.y - shiftPx + winH / 2f) / screen.y
                         val land = landscape(screen)
                         if (land) centreLandscape = c else centreFraction = c
                         listener.onHandleMoved(c, land)

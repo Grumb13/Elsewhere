@@ -2,6 +2,16 @@
 
 All notable changes to **Elsewhere** (formerly Hinter) are documented in this file.
 
+## [2.1.0] (114) — 2027-01-01
+
+- **Two APKs:** use the standard build on 64-bit ARM or x86 Android, or `-compat.apk` for the Kotlin reader and TextureView without native libraries. Both use the same Elsewhere app ID.
+- **Hybrid rendering:** on Android 13 and later, the standard build can show a resting panel directly on a surface and switch rendering paths during motion. Hidden displays use a native reader when available.
+- **Navigation:** Home, Appearance, Performance, Behavior and Settings now share one window with the navigation bar. Selected controls use glowing outlines in the theme accent.
+- **Customization:** reorder apps by dragging, adjust handle position in Appearance and find OLED burn-in protection in Settings.
+- **Recovery:** retain cleanup instructions when Android times out while changing audio, FPS or wake locks. Keep the wake-lock record when the boot count cannot be read. Distinguish task lookup failures from empty results in logs.
+- **Panel stability:** use a finished frame when leaving direct rendering instead of waiting for the GPU on the UI thread. Allow outstanding buffer callbacks to finish during shutdown.
+- **Privacy:** tap-position logging no longer stays enabled after a process restart.
+
 ## [2.0.0] (103) — 2026-12-25
 
 - **Rebranded to Elsewhere (`dev.grumb13.elsewhere`):** Updated app identity, `applicationId`, UI strings, log/screenshot export filenames, and documentation. Because `applicationId` changed from `dev.grumb13.hinter` to `dev.grumb13.elsewhere`, existing Hinter users should install Elsewhere fresh and grant Shizuku/overlay permissions once.

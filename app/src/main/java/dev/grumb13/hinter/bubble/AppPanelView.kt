@@ -5,12 +5,16 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.widget.FrameLayout
+import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
+import dev.grumb13.hinter.lib.useHybridPanel
+import java.util.concurrent.Executor
 
 /**
  * Shows one app's virtual display live inside the panel.
@@ -47,11 +51,21 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
      * after the first. Cleared with [clear]. Main thread.
      */
     var onNextFrame: (() -> Unit)? = null
+        set(value) {
+            field = null // whoever is replaced or cancelled hears nothing more
+            deliverFrames() // those before now are not the next one
+            field = value
+            hurry()
+        }
 
     private var key: String? = null
     private var sawFrame = false
     private var spec: DisplaySpec? = null
     private var texture: TextureView? = null
+
+    /** Lab: stands in for [texture] when the hybrid panel is switched on (never in release). */
+    internal var hybrid: HybridPictureView? = null
+        private set
     private var surfaceIdHash: Int = 0
     private var statsFrozenAtNs: Long = 0L
     private val toDisplay = Matrix()
@@ -68,6 +82,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
 
     /** Lab 8d: frames per second since the previous call, and the ms it covered. */
     fun recentRate(): Pair<Double, Long> {
+        deliverFrames()
         val now = SystemClock.uptimeMillis()
         val ms = now - lookedAt
         val fps = if (ms > 0) (frameCount - lookedFrames) * 1000.0 / ms else 0.0
@@ -89,6 +104,15 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         frameCount = 0L
         lookedFrames = 0L
         lookedAt = SystemClock.uptimeMillis()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && useHybridPanel(context) && !HybridPictureView.failed) {
+            showHybrid(key, spec)
+        } else {
+            showTexture(key, spec)
+        }
+        if (prefs.measureHitches) hitchWatch.start()
+    }
+
+    private fun showTexture(key: String, spec: DisplaySpec) {
         val tv = TextureView(context)
         tv.isOpaque = true
         tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -124,17 +148,52 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                 if (texture !== tv) return
                 // st.timestamp: when the game made this frame (1.6.4, see FrameStats).
-                stats.onFrame(System.nanoTime(), st.timestamp)
-                frameCount++
-                val first = !sawFrame
-                if (first) sawFrame = true
-                if (first) onFirstFrame?.let { onFirstFrame = null; it() }
-                onNextFrame?.let { onNextFrame = null; it() }
+                frameShown(System.nanoTime(), st.timestamp)
             }
         }
         texture = tv
         addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        if (prefs.measureHitches) hitchWatch.start()
+    }
+
+    /** The hybrid panel tells about frames in batches while it rests. */
+    private fun deliverFrames() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hybrid?.deliver()
+    }
+
+    private fun hurry() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hybrid?.eager = !sawFrame || onNextFrame != null
+    }
+
+    private fun frameShown(nowNs: Long, madeNs: Long) {
+        stats.onFrame(nowNs, madeNs)
+        frameCount++
+        val first = !sawFrame
+        if (first) { sawFrame = true; hurry() }
+        if (first) onFirstFrame?.let { onFirstFrame = null; it() }
+        onNextFrame?.let { onNextFrame = null; it() }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun showHybrid(key: String, spec: DisplaySpec) {
+        val view = HybridPictureView(context, spec)
+        view.listener = object : HybridPictureView.Listener {
+            override fun onSurface(surface: Surface) {
+                if (hybrid !== view) return
+                surfaceIdHash = System.identityHashCode(surface)
+                listener?.onPanelSurface(key, surface)
+            }
+            override fun onSurfaceGone(surface: Surface) { listener?.onPanelSurfaceGone(key, surface) }
+            override fun onFrame(readyNs: Long, madeNs: Long) { if (hybrid === view) frameShown(readyNs, madeNs) }
+            override fun onUnavailable() {
+                if (hybrid !== view) return
+                hybrid = null
+                removeView(view)
+                showTexture(key, spec)
+            }
+        }
+        hybrid = view
+        hurry()
+        addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
     /**
@@ -143,8 +202,9 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
      * thread only; null before the first frame.
      */
     fun capture(): Bitmap? {
-        val tv = texture ?: return null
         val s = spec ?: return null
+        if (hybrid != null) return grabHybrid(s.width, s.height)
+        val tv = texture ?: return null
         if (!sawFrame || !tv.isAvailable) return null
         return try {
             tv.getBitmap(s.width, s.height)
@@ -155,13 +215,21 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         }
     }
 
+    /** [capture] without holding up the main thread where the picture allows it: read back on [on], [then] on the main thread. */
+    fun captureLater(on: Executor, then: (Bitmap?) -> Unit) {
+        if (sawFrame && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hybrid?.copyLater(on, then) == true) return
+        then(capture())
+    }
+
     /**
      * Lab 2: the picture shown right now at half the panel's size (a still for the
      * switch transition, which scales it back up). Half size quarters the GPU
      * read-back on the main thread at the start of every switch. Main thread only;
-     * null before the first frame.
+     * null before the first frame. The hybrid panel's still is a hardware bitmap: only for
+     * drawing in a window.
      */
     fun snapshot(): Bitmap? {
+        if (hybrid != null) return if (width > 0 && height > 0) grabHybrid(maxOf(1, width / 2), maxOf(1, height / 2), readable = false) else null
         val tv = texture ?: return null
         if (!sawFrame || !tv.isAvailable || tv.width <= 0 || tv.height <= 0) return null
         return try {
@@ -179,6 +247,11 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
      * as a picture, so this never holds anything up. Main thread only.
      */
     fun hasPicture(): Boolean {
+        if (hybrid != null) {
+            if (!sawFrame) return false
+            val b = grabHybrid(PanelPicture.SAMPLE_W, PanelPicture.SAMPLE_H) ?: return true
+            return hasPicture(b)
+        }
         val tv = texture ?: return true
         if (!sawFrame || !tv.isAvailable) return false
         return try {
@@ -194,12 +267,42 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         }
     }
 
+    /**
+     * [hasPicture] for the wait before a card opens; [then] runs on the main thread. The
+     * hybrid panel looks on its own thread, so the look never holds up an animation.
+     */
+    fun checkPicture(then: (Boolean) -> Unit) {
+        val h = hybrid
+        if (h == null || !sawFrame || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return then(hasPicture())
+        val asked = h.grabLater(PanelPicture.SAMPLE_W, PanelPicture.SAMPLE_H) { b ->
+            then(b == null || hasPicture(b))
+        }
+        if (!asked) then(true)
+    }
+
+    /** Recycles [sample]. */
+    private fun hasPicture(sample: Bitmap): Boolean {
+        val px = IntArray(sample.width * sample.height)
+        sample.getPixels(px, 0, sample.width, 0, 0, sample.width, sample.height)
+        sample.recycle()
+        return PanelPicture.hasPicture(px)
+    }
+
+    fun isShowing(key: String) = this.key == key
+
+    private fun grabHybrid(w: Int, h: Int, readable: Boolean = true): Bitmap? {
+        if (!sawFrame || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        return try { hybrid?.grab(w, h, readable) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+    }
+
     /** Marks when the panel surface was parked so collapse-animation time is not counted as trailing silence. */
     fun freezeStats() {
         if (statsFrozenAtNs == 0L) statsFrozenAtNs = System.nanoTime()
     }
 
     fun clear() {
+        onFirstFrame = null
+        onNextFrame = null // brings the last frames into the statistics too
         val k = key
         val endNs = if (statsFrozenAtNs > 0L) statsFrozenAtNs else System.nanoTime()
         statsFrozenAtNs = 0L
@@ -218,11 +321,11 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
             else -> "$frames; $hitches"
         }
         stats.reset()
-        onFirstFrame = null
-        onNextFrame = null
         sawFrame = false
         texture?.let { removeView(it) }
         texture = null
+        hybrid?.let { removeView(it) }
+        hybrid = null
         key = null
         spec = null
         if (k != null && summary != null) listener?.onPanelStats(k, summary)

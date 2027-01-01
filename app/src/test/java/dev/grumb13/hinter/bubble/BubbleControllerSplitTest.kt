@@ -176,43 +176,4 @@ class BubbleControllerSplitTest {
             FullScreenHandoff.classifyRecheck("com.other", "com.game", superseded = false, userLeft = false)
         )
     }
-
-    // ---- ExpandedWindow vertical slide geometry ----------------------------
-
-    @Test
-    fun expandedWindow_verticalSlideFromBottom_movesIncomingUpAndOutgoingUpWithFade() {
-        val start = ExpandedWindow.verticalSlideFrame(height = 1000f, fromBottom = true, progress = 0f)
-        assertEquals(220f, start.incomingY, 0.01f)
-        assertEquals(0f, start.outgoingY, 0.01f)
-        assertEquals(1f, start.outgoingAlpha, 0.01f)
-        assertEquals(0f, start.incomingAlpha, 0.01f)
-        assertEquals(0.955f, start.incomingScale, 0.001f)
-
-        val mid = ExpandedWindow.verticalSlideFrame(height = 1000f, fromBottom = true, progress = 0.5f)
-        assertEquals(110f, mid.incomingY, 0.01f)
-        assertEquals(-80f, mid.outgoingY, 0.01f)
-        assertTrue(mid.outgoingAlpha in 0.1f..0.4f)
-        assertTrue(mid.incomingAlpha in 0.8f..1f)
-
-        val end = ExpandedWindow.verticalSlideFrame(height = 1000f, fromBottom = true, progress = 1f)
-        assertEquals(0f, end.incomingY, 0.01f)
-        assertEquals(-160f, end.outgoingY, 0.01f)
-        assertEquals(0f, end.outgoingAlpha, 0.01f)
-        assertEquals(1f, end.incomingAlpha, 0.01f)
-        assertEquals(1f, end.incomingScale, 0.001f)
-    }
-
-    @Test
-    fun expandedWindow_verticalSlideFromTop_movesIncomingDownAndOutgoingDownWithFade() {
-        val start = ExpandedWindow.verticalSlideFrame(height = 1000f, fromBottom = false, progress = 0f)
-        assertEquals(-220f, start.incomingY, 0.01f)
-        assertEquals(0f, start.outgoingY, 0.01f)
-        assertEquals(1f, start.outgoingAlpha, 0.01f)
-
-        val end = ExpandedWindow.verticalSlideFrame(height = 1000f, fromBottom = false, progress = 1f)
-        assertEquals(0f, end.incomingY, 0.01f)
-        assertEquals(160f, end.outgoingY, 0.01f)
-        assertEquals(0f, end.outgoingAlpha, 0.01f)
-        assertEquals(1f, end.incomingAlpha, 0.01f)
-    }
 }

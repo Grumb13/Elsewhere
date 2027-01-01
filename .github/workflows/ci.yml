@@ -28,23 +28,31 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
+      - name: Set up Android reader targets
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
       # assembleRelease builds the variant that ships (R8 minify + resource shrinking)
       # and runs lintVitalRelease, so keep-rule and lint-fatal regressions fail here
       # instead of on the release tag. It is signed with a throwaway debug key.
       - name: Unit tests, debug APK and release APK
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease -PsignReleaseWithDebug=true
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest assembleLab assembleRelease assembleCompat -PsignReleaseWithDebug=true
 
       # The full lint report is informational until its baseline is clean.
       - name: Lint (report only)
         continue-on-error: true
-        run: ./gradlew --no-daemon lintRelease
+        run: ./gradlew --no-daemon lintRelease lintCompat
 
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lint-report
-          path: app/build/reports/lint-results-release.html
+          path: |
+            app/build/reports/lint-results-release.html
+            app/build/reports/lint-results-compat.html
           if-no-files-found: ignore
           retention-days: 14
 

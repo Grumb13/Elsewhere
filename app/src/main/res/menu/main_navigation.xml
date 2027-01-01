@@ -9,6 +9,14 @@
             android:icon="@drawable/ic_nav_appearance"
             android:title="@string/nav_appearance"/>
     <item
+            android:id="@+id/nav_performance"
+            android:icon="@drawable/ic_nav_performance"
+            android:title="@string/nav_performance"/>
+    <item
+            android:id="@+id/nav_behavior"
+            android:icon="@drawable/ic_nav_behavior"
+            android:title="@string/nav_behavior"/>
+    <item
             android:id="@+id/nav_settings"
             android:icon="@drawable/ic_settings"
             android:title="@string/nav_settings"/>

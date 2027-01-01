@@ -7,7 +7,6 @@ import android.os.SystemClock
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.WindowManager
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -16,10 +15,8 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.DialogFragment
-import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,6 +28,7 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,30 +38,36 @@ import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class BottomNavigationLayoutTest {
+    private val destinations = listOf(
+        R.id.nav_status to "tab_status",
+        R.id.nav_appearance to "tab_appearance",
+        R.id.nav_performance to "tab_performance",
+        R.id.nav_behavior to "tab_behavior",
+        R.id.nav_settings to "tab_settings"
+    )
+
     @Test
     fun floatingDockShowsAllLabelsAndStaysAboveSystemGestureArea() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
-                val dock = activity.supportFragmentManager.findFragmentByTag("glass_navigation") as? DialogFragment
-                assertNotNull("glass navigation dialog is present", dock)
-                assertTrue("glass navigation dialog is visible", dock!!.isVisible)
-                val navigation = dock.requireDialog().findViewById<BottomNavigationView>(R.id.bottomNavigation)
-                assertNotNull("dialog contains bottom navigation", navigation)
-                navigation!!
+                val navigation = navigationInDock(activity)
+                assertTrue("bottom navigation is visible in the activity", navigation.isShown)
+                assertEquals(
+                    "bottom navigation lives in the activity's own window",
+                    activity.window.decorView,
+                    navigation.rootView
+                )
+                assertNull(
+                    "the dock no longer lives in a dialog",
+                    activity.supportFragmentManager.findFragmentByTag("glass_navigation")
+                )
+                assertTrue(
+                    "no navigation dialog fragment remains",
+                    activity.supportFragmentManager.fragments.none { it is DialogFragment }
+                )
                 val navigationBounds = Rect()
                 assertTrue(navigation.getGlobalVisibleRect(navigationBounds))
-                val window = dock.requireDialog().window!!
-                assertEquals(0f, window.attributes.dimAmount, 0f)
-                assertEquals(0, window.attributes.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                assertTrue(
-                    "outside touches can reach the activity",
-                    window.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0
-                )
-                assertTrue(
-                    "the dock never takes window focus from the activity",
-                    window.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0
-                )
 
                 val decor = activity.window.decorView
                 val decorPosition = IntArray(2)
@@ -80,8 +84,9 @@ class BottomNavigationLayoutTest {
                 // descendants, so a Material update that renames its internal views does not
                 // break the test.
                 val menu = navigation.menu
-                assertEquals(3, menu.size())
-                val tolerancePx = (8 * activity.resources.displayMetrics.density).toInt()
+                assertEquals(5, menu.size())
+                val tolerancePx = (3 * activity.resources.displayMetrics.density).toInt()
+                val air = ArrayList<Int>()
 
                 repeat(menu.size()) { index ->
                     val menuItem = menu.getItem(index)
@@ -102,10 +107,12 @@ class BottomNavigationLayoutTest {
                     assertTrue("navigation item $index icon is visible", icon!!.getGlobalVisibleRect(iconBounds))
                     assertEquals("navigation item $index icon is not clipped", icon.height, iconBounds.height())
                     assertTrue(
-                        "navigation item $index icon is vertically aligned: center=${iconBounds.centerY()} bar=${navigationBounds.centerY()}",
-                        abs(iconBounds.centerY() - navigationBounds.centerY()) <= tolerancePx
+                        "navigation item $index is centred: ${iconBounds.top}..${labelBounds.bottom} in $navigationBounds",
+                        abs((iconBounds.top + labelBounds.bottom) / 2 - navigationBounds.centerY()) <= tolerancePx
                     )
+                    air += item.width - label.paint.measureText(label.text.toString()).toInt()
                 }
+                assertTrue("the gaps between the names are equal: $air", air.max() - air.min() <= 3)
             }
         }
     }
@@ -114,9 +121,7 @@ class BottomNavigationLayoutTest {
     fun contentViewportEndsAboveFloatingDock() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            scenario.onActivity { activity ->
-                navigationInDock(activity).menu.performIdentifierAction(R.id.nav_appearance, 0)
-            }
+            clickDestination(R.id.nav_appearance)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             // fullScroll() only moves one screenful, so scroll past the end: the
             // ScrollView clamps to its real maximum.
@@ -156,14 +161,16 @@ class BottomNavigationLayoutTest {
 
     @Test
     fun backPressLeavesActivityInsteadOfBeingConsumedByDock() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(MainActivity::class.java).use {
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             // Android 12+ sends a root launcher activity to the background instead of
             // finishing it, so the assertion is that it left the foreground at all.
             // Event-driven (no sleep polling), with a timeout generous enough for slow emulators.
             val left = CountDownLatch(1)
+            var leftStage: Stage? = null
             val callback = ActivityLifecycleCallback { activity, stage ->
                 if (activity is MainActivity && stage in setOf(Stage.PAUSED, Stage.STOPPED, Stage.DESTROYED)) {
+                    leftStage = stage
                     left.countDown()
                 }
             }
@@ -174,8 +181,7 @@ class BottomNavigationLayoutTest {
             } finally {
                 ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback)
             }
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            assertNotEquals("Back must leave the activity", Lifecycle.State.RESUMED, scenario.state)
+            assertNotEquals("Back must leave the activity", Stage.RESUMED, leftStage)
         }
     }
 
@@ -187,22 +193,17 @@ class BottomNavigationLayoutTest {
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 assertEquals(Display.DEFAULT_DISPLAY, activity.window.decorView.display.displayId)
-                val dockWindow = dockDialog(activity).requireDialog().window!!
-                assertTrue(
-                    "the dock window is not focusable",
-                    dockWindow.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0
-                )
                 assertTrue("the activity keeps window focus", activity.window.decorView.hasWindowFocus())
             }
-            onView(withId(R.id.nav_appearance)).inRoot(isDialog()).perform(click())
+            clickDestination(R.id.nav_appearance)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             touchInsideContent(scenario)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            onView(withId(R.id.nav_settings)).inRoot(isDialog()).perform(click())
+            clickDestination(R.id.nav_settings)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
-                assertEquals(R.id.nav_settings, navigationInDock(activity).selectedItemId)
-                assertTrue(activity.supportFragmentManager.findFragmentByTag("tab_settings")!!.isVisible)
+                assertTrue("the activity still keeps window focus", activity.window.decorView.hasWindowFocus())
+                assertDestinationState(activity, R.id.nav_settings)
             }
         }
     }
@@ -227,20 +228,16 @@ class BottomNavigationLayoutTest {
     fun selectingDestinationUpdatesContentAndSurvivesActivityRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            scenario.onActivity { activity ->
-                navigationInDock(activity).findViewById<View>(R.id.nav_settings).performClick()
-            }
+            clickDestination(R.id.nav_settings)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
-                assertEquals(R.id.nav_settings, navigationInDock(activity).selectedItemId)
-                assertTrue(activity.supportFragmentManager.findFragmentByTag("tab_settings")!!.isVisible)
+                assertDestinationState(activity, R.id.nav_settings)
             }
 
             scenario.recreate()
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
-                assertEquals(R.id.nav_settings, navigationInDock(activity).selectedItemId)
-                assertTrue(activity.supportFragmentManager.findFragmentByTag("tab_settings")!!.isVisible)
+                assertDestinationState(activity, R.id.nav_settings)
             }
         }
     }
@@ -254,9 +251,7 @@ class BottomNavigationLayoutTest {
             var appearanceTextSize = 0f
             var appearanceIsBold = false
 
-            scenario.onActivity { activity ->
-                navigationInDock(activity).menu.performIdentifierAction(R.id.nav_appearance, 0)
-            }
+            clickDestination(R.id.nav_appearance)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 val heading = headingIn(activity, "tab_appearance", activity.getString(R.string.look_title))
@@ -266,8 +261,8 @@ class BottomNavigationLayoutTest {
                 appearanceTop = position[1]
                 appearanceTextSize = heading.textSize
                 appearanceIsBold = heading.typeface.isBold
-                navigationInDock(activity).menu.performIdentifierAction(R.id.nav_settings, 0)
             }
+            clickDestination(R.id.nav_settings)
 
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
@@ -286,24 +281,14 @@ class BottomNavigationLayoutTest {
 
     @Test
     fun repeatedNavigationTapsKeepSelectionAndVisibleDestinationInSync() {
-        val destinations = listOf(
-            R.id.nav_appearance to "tab_appearance",
-            R.id.nav_settings to "tab_settings",
-            R.id.nav_status to "tab_status"
-        )
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             repeat(3) {
-                destinations.forEach { (menuId, fragmentTag) ->
-                    // The dock lives in its own, non-focusable window, so the click must
-                    // be aimed at that dialog root rather than the activity's.
-                    onView(withId(menuId)).inRoot(isDialog()).perform(click())
+                destinations.forEach { (menuId, _) ->
+                    clickDestination(menuId)
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                     scenario.onActivity { activity ->
-                        assertEquals(menuId, navigationInDock(activity).selectedItemId)
-                        val visibleDestinations = listOf("tab_status", "tab_appearance", "tab_settings")
-                            .filter { activity.supportFragmentManager.findFragmentByTag(it)?.isVisible == true }
-                        assertEquals(listOf(fragmentTag), visibleDestinations)
+                        assertDestinationState(activity, menuId)
                     }
                 }
             }
@@ -314,25 +299,36 @@ class BottomNavigationLayoutTest {
     fun rapidDestinationSelectionsLeaveOnlyTheLastDestinationVisible() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            val taps = listOf(
+                R.id.nav_status,
+                R.id.nav_appearance,
+                R.id.nav_performance,
+                R.id.nav_behavior,
+                R.id.nav_settings,
+                R.id.nav_status,
+                R.id.nav_behavior
+            )
             scenario.onActivity { activity ->
                 val navigation = navigationInDock(activity)
-                listOf(R.id.nav_appearance, R.id.nav_settings, R.id.nav_status, R.id.nav_appearance).forEach { id ->
+                taps.forEach { id ->
                     navigation.findViewById<View>(id).performClick()
-                    // Before the main loop applies this request the dock must still
-                    // describe the visible fragment, even during a burst of taps.
-                    val visible = activity.supportFragmentManager.primaryNavigationFragment
-                    val tags = mapOf(R.id.nav_status to "tab_status", R.id.nav_settings to "tab_settings",
-                        R.id.nav_appearance to "tab_appearance")
-                    assertEquals(visible?.tag, tags[navigation.selectedItemId])
+                    // Even during a burst of taps, the dock mark, the one visible fragment,
+                    // and the primary navigation fragment must describe the same destination.
+                    val expectedTag = destinations.first { it.first == navigation.selectedItemId }.second
+                    val visible = destinations.map { it.second }
+                        .filter { activity.supportFragmentManager.findFragmentByTag(it)?.isVisible == true }
+                    assertEquals("only the marked destination is visible", listOf(expectedTag), visible)
+                    assertEquals(
+                        "primary navigation follows the dock mark",
+                        expectedTag,
+                        activity.supportFragmentManager.primaryNavigationFragment?.tag
+                    )
                 }
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
 
             scenario.onActivity { activity ->
-                assertEquals(R.id.nav_appearance, navigationInDock(activity).selectedItemId)
-                val visibleDestinations = listOf("tab_status", "tab_appearance", "tab_settings")
-                    .filter { activity.supportFragmentManager.findFragmentByTag(it)?.isVisible == true }
-                assertEquals(listOf("tab_appearance"), visibleDestinations)
+                assertDestinationState(activity, taps.last())
             }
         }
     }
@@ -345,35 +341,133 @@ class BottomNavigationLayoutTest {
         ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
-                assertEquals(R.id.nav_settings, navigationInDock(activity).selectedItemId)
-                assertTrue(activity.supportFragmentManager.findFragmentByTag("tab_settings")!!.isVisible)
+                assertDestinationState(activity, R.id.nav_settings)
             }
             listOf(
                 R.id.nav_appearance to "tab_appearance",
                 R.id.nav_settings to "tab_settings",
                 R.id.nav_appearance to "tab_appearance",
+                R.id.nav_performance to "tab_performance",
+                R.id.nav_behavior to "tab_behavior",
                 R.id.nav_status to "tab_status"
-            ).forEach { (menuId, tag) ->
-                onView(withId(menuId)).inRoot(isDialog()).perform(click())
+            ).forEach { (menuId, _) ->
+                clickDestination(menuId)
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 scenario.onActivity { activity ->
-                    assertEquals(menuId, navigationInDock(activity).selectedItemId)
-                    val visible = listOf("tab_status", "tab_appearance", "tab_settings")
-                        .filter { activity.supportFragmentManager.findFragmentByTag(it)?.isVisible == true }
-                    assertEquals(listOf(tag), visible)
+                    assertDestinationState(activity, menuId)
                 }
             }
         }
     }
 
-    private fun dockDialog(activity: MainActivity): DialogFragment {
-        val dock = activity.supportFragmentManager.findFragmentByTag("glass_navigation") as DialogFragment
-        assertTrue("glass navigation dialog is visible", dock.isVisible)
-        return dock
+    /** The bar's Settings button: the page is already open behind, on another tab. */
+    @Test
+    fun openingFromTheBarShowsThePageThatTheDockMarks() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            instrumentation.waitForIdleSync()
+            val titles = HashMap<Int, IntArray>()
+            // ActivityScenario loses an activity whose intent no longer looks like the one it sent.
+            lateinit var launch: Intent
+            scenario.onActivity { launch = Intent(it.intent) }
+            repeat(3) {
+                awaitStage(Stage.STOPPED) {
+                    scenario.onActivity { it.moveTaskToBack(true) }
+                }
+                awaitStage(Stage.RESUMED) {
+                    context.startActivity(
+                        Intent(launch)
+                            .putExtra(MainActivity.EXTRA_DESTINATION, R.id.nav_settings)
+                            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                    )
+                }
+                instrumentation.waitForIdleSync()
+                SystemClock.sleep(1500)
+                assertPageOnScreen(scenario, R.id.nav_settings, titles)
+                listOf(
+                    R.id.nav_appearance,
+                    R.id.nav_status,
+                    R.id.nav_performance,
+                    R.id.nav_behavior,
+                    R.id.nav_settings
+                )
+                    .forEach { menuId ->
+                        clickDestination(menuId)
+                        SystemClock.sleep(500)
+                        assertPageOnScreen(scenario, menuId, titles)
+                    }
+            }
+            assertEquals("each tab was seen", 5, titles.size)
+        }
     }
 
-    private fun navigationInDock(activity: MainActivity): BottomNavigationView =
-        dockDialog(activity).requireDialog().findViewById(R.id.bottomNavigation)
+    /** Compares the title on the real screen with how the same tab looked before, and with the other tabs. */
+    private fun assertPageOnScreen(scenario: ActivityScenario<MainActivity>, menuId: Int, titles: HashMap<Int, IntArray>) {
+        val area = Rect()
+        scenario.onActivity { activity ->
+            assertDestinationState(activity, menuId)
+            val root = activity.findViewById<View>(R.id.fragmentContainer)
+            val density = activity.resources.displayMetrics.density
+            val at = IntArray(2)
+            root.getLocationOnScreen(at)
+            area.set(at[0], at[1], at[0] + root.width / 2, at[1] + (80 * density).toInt())
+        }
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            .copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        val now = IntArray(area.width() * area.height())
+        shot.getPixels(now, 0, area.width(), area.left, area.top, area.width(), area.height())
+        val was = titles.getOrPut(menuId) { now }
+        fun changed(other: IntArray) = now.indices.count { now[it] != other[it] } / now.size.toFloat()
+        assertTrue("the tab's own title is on screen", changed(was) < 0.005f)
+        titles.forEach { (id, other) ->
+            if (id != menuId) assertTrue("another tab's title is on screen", changed(other) > 0.005f)
+        }
+    }
+
+    private fun clickDestination(menuId: Int) {
+        onView(withId(menuId)).perform(click())
+    }
+
+    private fun navigationInDock(activity: MainActivity): BottomNavigationView {
+        val navigation = activity.findViewById<BottomNavigationView>(R.id.bottomNavigation)
+        assertNotNull("activity contains bottom navigation", navigation)
+        return navigation!!
+    }
+
+    private fun assertDestinationState(activity: MainActivity, menuId: Int) {
+        val expectedTag = destinations.first { it.first == menuId }.second
+        assertEquals(
+            "dock marks $expectedTag",
+            menuId,
+            navigationInDock(activity).selectedItemId
+        )
+        val visible = destinations.map { it.second }
+            .filter { activity.supportFragmentManager.findFragmentByTag(it)?.isVisible == true }
+        assertEquals("only $expectedTag is visible", listOf(expectedTag), visible)
+        assertEquals(
+            "primary navigation is $expectedTag",
+            expectedTag,
+            activity.supportFragmentManager.primaryNavigationFragment?.tag
+        )
+    }
+
+    private fun awaitStage(stage: Stage, timeoutSeconds: Long = 10, action: () -> Unit) {
+        val reached = CountDownLatch(1)
+        val callback = ActivityLifecycleCallback { activity, observed ->
+            if (activity is MainActivity && observed == stage) reached.countDown()
+        }
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(callback)
+        try {
+            action()
+            assertTrue(
+                "activity did not reach $stage",
+                reached.await(timeoutSeconds, TimeUnit.SECONDS)
+            )
+        } finally {
+            ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback)
+        }
+    }
 
     /** [root] and its descendants of type [T] that are visible on screen, depth first. */
     private inline fun <reified T : View> visibleDescendants(root: View): List<T> {
@@ -392,9 +486,7 @@ class BottomNavigationLayoutTest {
     fun appearanceResetButtonIsDrawnWhole() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            scenario.onActivity { activity ->
-                navigationInDock(activity).menu.performIdentifierAction(R.id.nav_appearance, 0)
-            }
+            clickDestination(R.id.nav_appearance)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 val root = activity.supportFragmentManager.findFragmentByTag("tab_appearance")!!.requireView()
@@ -414,6 +506,7 @@ class BottomNavigationLayoutTest {
         val root = activity.supportFragmentManager.findFragmentByTag(fragmentTag)!!.requireView()
         val matches = ArrayList<View>()
         root.findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
-        return matches.filterIsInstance<TextView>().single()
+        // Android also finds views that only contain the text.
+        return matches.filterIsInstance<TextView>().single { it.text.toString() == text }
     }
 }

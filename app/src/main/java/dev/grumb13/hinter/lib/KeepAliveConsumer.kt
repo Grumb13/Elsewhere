@@ -11,6 +11,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import dev.grumb13.hinter.bubble.FrameStats
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -42,7 +43,10 @@ interface KeepAliveConsumer {
 class ImageReaderConsumer(
     width: Int,
     height: Int,
-    private val logName: String
+    private val logName: String,
+    preferRust: Boolean = USE_RUST_READER,
+    private val worker: Handler? = null,
+    asyncDrain: Boolean = false
 ) : KeepAliveConsumer {
 
     @Volatile
@@ -51,12 +55,17 @@ class ImageReaderConsumer(
     // True once stop() ran; guards against drain callbacks racing the release.
     private val stopped = AtomicBoolean(false)
 
-    // Frames the display delivered while the app was hidden (one callback per
-    // queued frame), to see how fast a hidden app really draws. Written only on
-    // the shared drain thread.
     private val startedAt = SystemClock.elapsedRealtime()
-    @Volatile
-    private var frames = 0L
+    private val native = if (preferRust) RustReader.create(width, height, asyncDrain) else null
+    internal val fences get() = native?.let { RustReader.fences(it.id) } ?: 0L
+    internal val usingRust get() = native != null
+    // Debug only, so both backends report the same numbers. Guarded by itself.
+    private val kotlinStats = if (USE_RUST_READER) FrameStats() else null
+    @Volatile private var kotlinFrames = 0L
+    @Volatile private var kotlinErrors = 0L
+    // Keep a final snapshot: a delayed status read must not expose the retired JNI handle's -1.
+    internal val frames get() = native?.let { RustReader.count(it.id, false).takeIf { n -> n >= 0 } } ?: kotlinFrames
+    internal val errors get() = native?.let { RustReader.count(it.id, true).takeIf { n -> n >= 0 } } ?: kotlinErrors
 
     // Lab 8: the sidebar's ring shows the speed since its last look (main thread).
     private var lookedFrames = 0L
@@ -97,41 +106,57 @@ class ImageReaderConsumer(
         val ms = now - segmentAt
         val previous = segmentLabel
         val rate = (count - segmentFrames) * 1000.0 / ms.coerceAtLeast(1L)
+        val pacing = takePacing()
         segmentLabel = label
         segmentAt = now
         segmentFrames = count
         lookedAt = now
         lookedFrames = count
         lastWindowMs = 0L
-        return if (previous == null || ms < 5000) null else java.lang.String.format(
+        if (previous == null || ms < 5000) return null
+        val line = java.lang.String.format(
             java.util.Locale.ROOT, "reader received %.1f fps over %.1f s (%s)", rate, ms / 1000.0, previous)
+        val detail = pacing?.let { FrameStats.describe(it, System.currentTimeMillis(), System.nanoTime()) }
+        return if (detail == null) line else "$line; $detail"
     }
+
+    /** Debug: pacing measured at the reader since the previous call ([FrameStats.snapshot]); starts over. */
+    internal fun takePacing(): LongArray? =
+        if (native != null) RustReader.segment(native.id)
+        else kotlinStats?.let { synchronized(it) { it.snapshot().also { _ -> it.reset() } } }
 
     override val surface: Surface
 
     init {
-        val r = ImageReader.newInstance(
-            width,
-            height,
-            PixelFormat.RGBA_8888,
-            maxImages,
-            HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
-        )
-        r.setOnImageAvailableListener({ acquired ->
-            if (stopped.get()) return@setOnImageAvailableListener
-            // Drain only: take the newest frame and hand it straight back to the
-            // producer. acquireLatestImage may transiently hold two images, hence
-            // maxImages = 2. A closed reader throws here - already stopping.
-            try {
-                acquired.acquireLatestImage()?.use {
-                    frames++
+        if (native != null) {
+            surface = native.output
+            Log.i("NativeLab", "Rust reader active: ${width}x$height")
+        } else {
+            val r = ImageReader.newInstance(
+                width,
+                height,
+                PixelFormat.RGBA_8888,
+                maxImages,
+                HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
+            )
+            r.setOnImageAvailableListener({ acquired ->
+                if (stopped.get()) return@setOnImageAvailableListener
+                // Drain only: take the newest frame and hand it straight back to the
+                // producer. acquireLatestImage may transiently hold two images, hence
+                // maxImages = 2. A closed reader throws here - already stopping.
+                try {
+                    acquired.acquireLatestImage()?.use { image ->
+                        kotlinFrames++
+                        kotlinStats?.let { synchronized(it) { it.onFrame(System.nanoTime(), image.timestamp) } }
+                    }
+                } catch (e: Exception) {
+                    if (!stopped.get()) kotlinErrors++
+                    if (!stopped.get()) Log.i(TAG, "$logName drain skipped: ${e.message}")
                 }
-            } catch (e: Exception) {
-                if (!stopped.get()) Log.i(TAG, "$logName drain skipped: ${e.message}")
-            }
-        }, drainHandler)
-        reader = r
-        surface = r.surface
+            }, worker ?: drainHandler)
+            reader = r
+            surface = r.surface
+        }
     }
 
     override fun start() {
@@ -142,6 +167,18 @@ class ImageReaderConsumer(
 
     override fun stop() {
         if (!stopped.compareAndSet(false, true)) return
+        if (native != null) {
+            drainHandler.post {
+                kotlinFrames = frames
+                kotlinErrors = errors
+                try {
+                    native.output.release()
+                } finally {
+                    RustReader.close(native.id)
+                }
+            }
+            return
+        }
         val r = reader ?: return
         reader = null
         val closeReader = Runnable {
@@ -154,10 +191,11 @@ class ImageReaderConsumer(
                 Log.i(TAG, "$logName release: ${e.message}")
             }
         }
-        if (Looper.myLooper() == drainHandler.looper) {
+        val handler = worker ?: drainHandler
+        if (Looper.myLooper() == handler.looper) {
             closeReader.run()
         } else {
-            drainHandler.post(closeReader)
+            handler.post(closeReader)
         }
     }
 

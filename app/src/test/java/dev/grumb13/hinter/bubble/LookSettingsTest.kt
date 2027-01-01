@@ -200,4 +200,28 @@ class LookSettingsTest {
         val restored = LookSettings.fromMap(LookSettings(longPress = HandleLongPress.OPEN).toMap())
         assertEquals(HandleLongPress.OPEN, restored.longPress)
     }
+
+    @Test
+    fun eachPageResetsOnlyItsOwnSettings() {
+        val s = LookSettings(theme = LookTheme.BERRY, handleLenDp = 90, dim = false, shift = false,
+            lock = true, longPress = HandleLongPress.OPEN, gripDp = 12, haptics = true, outside = Outside.entries.last())
+        val behaviorBack = s.behaviorReset()
+        assertEquals(LookSettings(shift = false), s.appearanceReset().behaviorReset())
+        assertEquals(LookTheme.BERRY, behaviorBack.theme)
+        assertEquals(90, behaviorBack.handleLenDp)
+        assertEquals(true, behaviorBack.lock)
+        val lookBack = s.appearanceReset()
+        assertEquals(LookSettings().theme, lookBack.theme)
+        assertEquals(false, lookBack.lock)
+        assertEquals("burn-in protection is not part of the look", false, lookBack.shift)
+        assertEquals(12, lookBack.gripDp)
+    }
+
+    @Test
+    fun handleShiftStaysSmallAndComesBack() {
+        val steps = (0 until 8).map { LookSettings.shiftDp(it) }
+        assertEquals(0, steps.sum())
+        assertEquals(4, steps.maxOf { kotlin.math.abs(it) })
+        assertEquals(LookSettings.shiftDp(0), LookSettings.shiftDp(8))
+    }
 }

@@ -1,15 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              xmlns:tools="http://schemas.android.com/tools"
-              android:id="@+id/main"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:orientation="vertical"
-              tools:context=".MainActivity">
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:id="@+id/main"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
 
     <androidx.fragment.app.FragmentContainerView
             android:id="@+id/fragmentContainer"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"/>
-</LinearLayout>
+            android:layout_height="match_parent"/>
+
+    <dev.grumb13.hinter.DockBar
+            android:id="@+id/bottomNavigation"
+            style="@style/Widget.Hinter.BottomNavigationView.Glass"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/glass_navigation_dock_height"
+            android:layout_marginHorizontal="12dp"
+            android:saveEnabled="false"
+            android:paddingHorizontal="6dp"
+            app:layout_constraintWidth_max="420dp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:labelVisibilityMode="labeled"
+            app:menu="@menu/main_navigation"/>
+</androidx.constraintlayout.widget.ConstraintLayout>

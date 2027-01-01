@@ -72,7 +72,8 @@ class HiddenFpsLimiter(
         }
         if (pkg in notGames) return
         val current = state()
-        if (current.containsKey(pkg)) {
+        val saved = current[pkg]
+        if (saved != null && saved != RESET_PENDING) {
             val before = fpsNow[pkg]
             if (before == fps) return
             val r = shell("$CMD set --fps $fps $pkg")
@@ -114,7 +115,8 @@ class HiddenFpsLimiter(
                 log("fps limit for $pkg uncertain; keeping restore entry")
                 return
             }
-            current.remove(pkg)
+            // A failed new cap must not lose an older pending reset.
+            if (saved == RESET_PENDING) current[pkg] = RESET_PENDING else current.remove(pkg)
             persistState(current)
             log("fps limit $fps for $pkg ($why) failed (rolled back): ${oneLine(r)}")
             return
@@ -211,21 +213,28 @@ class HiddenFpsLimiter(
         val current = state()
         val prev = current[pkg] ?: return
         var mode = restoreModeFor(prev)
-        var r1 = shell("$CMD mode $mode $pkg")
-        // 1.7.0: Samsung answered "Game mode: performance not supported by …" (18/12);
-        // standard is always there.
-        if (mode != "standard" && isNotSupported(r1)) {
-            mode = "standard"
+        var r1: String? = null
+        if (prev != RESET_PENDING) {
             r1 = shell("$CMD mode $mode $pkg")
+            // 1.7.0: Samsung answered "Game mode: performance not supported by …" (18/12);
+            // standard is always there.
+            if (mode != "standard" && isNotSupported(r1)) {
+                mode = "standard"
+                r1 = shell("$CMD mode $mode $pkg")
+            }
+            if (isSetFailed(r1)) {
+                // Kept in the list: retried on the next start or uncapAll.
+                log("fps limit for $pkg not removed: ${if (r1 == null) "no connection to Shizuku" else oneLine(r1)}")
+                return
+            }
+            // The old mode is back: persist that before reset runs, so a crash or a
+            // later retry never restores a mode the user may have chosen since.
+            // Mode restoration removes the active intervention. A failed reset
+            // leaves cleanup work, not an active cap or a reason to re-verify it.
+            fpsNow.remove(pkg)
+            current[pkg] = RESET_PENDING
+            persistState(current)
         }
-        if (isSetFailed(r1)) {
-            // Kept in the list: retried on the next start or uncapAll.
-            log("fps limit for $pkg not removed: ${if (r1 == null) "no connection to Shizuku" else oneLine(r1)}")
-            return
-        }
-        // Mode restoration removes the active intervention. A failed reset
-        // leaves cleanup work, not an active cap or a reason to re-verify it.
-        fpsNow.remove(pkg)
         val r2 = shell("$CMD reset $pkg")
         if (isSetFailed(r2)) {
             // Reset failed or Shizuku dropped mid-command: keep entry for retry.
@@ -235,7 +244,8 @@ class HiddenFpsLimiter(
         current.remove(pkg)
         explained.remove(pkg)
         persistState(current)
-        log("fps limit removed for $pkg (game mode $mode): ${oneLine(r1)}${if (oneLine(r2).isNotEmpty()) "; ${oneLine(r2)}" else ""}")
+        if (r1 == null) log("fps limit reset for $pkg (game mode already restored): ${oneLine(r2)}")
+        else log("fps limit removed for $pkg (game mode $mode): ${oneLine(r1)}${if (oneLine(r2).isNotEmpty()) "; ${oneLine(r2)}" else ""}")
     }
 
     /** Removes every cap this app set, except for [keep]. */
@@ -245,6 +255,8 @@ class HiddenFpsLimiter(
 
     companion object {
         const val FPS = 30
+        /** Persisted state value: the old mode is already restored; only `cmd game reset` remains. */
+        const val RESET_PENDING = "reset-only"
         private const val CMD = "/system/bin/cmd game"
         private const val CUSTOM = "custom"
         private val RESTORABLE = setOf("standard", "performance", "battery")

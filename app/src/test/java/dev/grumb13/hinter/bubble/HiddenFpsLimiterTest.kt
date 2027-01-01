@@ -76,11 +76,97 @@ class HiddenFpsLimiterTest {
         l.uncap("com.game")
         assertFalse(l.isCapped("com.game"))
         assertNull(l.limitOf("com.game"))
-        assertEquals("battery", store["com.game"])
+        assertEquals(HiddenFpsLimiter.RESET_PENDING, store["com.game"])
         l.cap("com.game", 15)
         assertEquals(2, sh.commands.count { "set --fps 15" in it })
         sh.resetResponse = null
         l.uncapAll()
+        assertTrue(store.isEmpty())
+    }
+
+    @Test
+    fun failedResetRetry_doesNotOverwriteLaterUserMode() {
+        val sh = FakeShell(resetResponse = "Failed").apply { modes["com.game"] = "battery" }
+        val store = HashMap<String, String>()
+        val l = limiter(sh, store)
+        l.cap("com.game", 15)
+        l.uncap("com.game")
+        assertFalse(l.isCapped("com.game"))
+        assertTrue(l.needsRestore("com.game"))
+        assertEquals(HiddenFpsLimiter.RESET_PENDING, store["com.game"])
+
+        sh.resetResponse = null
+        sh.modes["com.game"] = "performance" // user chose another mode afterwards
+        sh.commands.clear()
+        l.uncap("com.game")
+
+        assertEquals(listOf("/system/bin/cmd game reset com.game"), sh.commands)
+        assertTrue(store.isEmpty())
+    }
+
+    @Test
+    fun failedResetSurvivesRestart_andDoesNotOverwriteUserMode() {
+        val sh = FakeShell(resetResponse = "Failed").apply { modes["com.game"] = "battery" }
+        val store = HashMap<String, String>()
+        limiter(sh, store).cap("com.game", 15)
+        limiter(sh, store).uncap("com.game")
+        assertEquals(HiddenFpsLimiter.RESET_PENDING, store["com.game"])
+
+        // App restarts; meanwhile the user chose performance.
+        sh.resetResponse = null
+        sh.modes["com.game"] = "performance"
+        sh.commands.clear()
+        val restarted = limiter(sh, store)
+        assertFalse(restarted.isCapped("com.game"))
+        assertTrue(restarted.needsRestore("com.game"))
+        restarted.uncapAll()
+
+        assertEquals(listOf("/system/bin/cmd game reset com.game"), sh.commands)
+        assertTrue(store.isEmpty())
+    }
+
+    @Test
+    fun modeRestorePersistsResetOnlyBeforeResetRuns() {
+        val sh = FakeShell().apply { modes["com.game"] = "battery" }
+        val store = HashMap<String, String>()
+        var seenBeforeReset: String? = null
+        val l = HiddenFpsLimiter(
+            shell = { cmd ->
+                if (cmd.contains(" reset ")) seenBeforeReset = store["com.game"]
+                sh.run(cmd)
+            },
+            load = { HashMap(store) },
+            save = { store.clear(); store.putAll(it) },
+            log = {}
+        )
+        l.cap("com.game", 15)
+        l.uncap("com.game")
+        assertEquals(HiddenFpsLimiter.RESET_PENDING, seenBeforeReset)
+        assertTrue(store.isEmpty())
+    }
+
+    @Test
+    fun recapAfterFailedReset_savesTheModeCurrentThen() {
+        val sh = FakeShell(resetResponse = "Failed").apply { modes["com.game"] = "battery" }
+        val store = HashMap<String, String>()
+        val l = limiter(sh, store)
+        l.cap("com.game", 15)
+        l.uncap("com.game")
+        assertEquals(HiddenFpsLimiter.RESET_PENDING, store["com.game"])
+
+        sh.resetResponse = null
+        sh.modes["com.game"] = "performance" // user's later choice
+        sh.commands.clear()
+        l.cap("com.game", 15)
+        assertEquals("performance", store["com.game"])
+        assertTrue(sh.commands.contains("/system/bin/cmd game list-modes com.game"))
+
+        sh.commands.clear()
+        l.uncap("com.game")
+        assertEquals(
+            listOf("/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"),
+            sh.commands
+        )
         assertTrue(store.isEmpty())
     }
 
@@ -195,7 +281,7 @@ class HiddenFpsLimiterTest {
         val shResetErr = FakeShell(resetResponse = "Failed to reset game mode")
         val store2 = hashMapOf("com.game" to "performance")
         limiter(shResetErr, store2).uncap("com.game")
-        assertEquals(mapOf("com.game" to "performance"), store2)
+        assertEquals(mapOf("com.game" to HiddenFpsLimiter.RESET_PENDING), store2)
     }
 
     @Test

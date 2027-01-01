@@ -339,7 +339,7 @@ class ActivityHelper {
             val mine = try {
                 tasksOf(context, pkg ?: return "no package").map { it.taskId }
             } catch (e: Exception) {
-                emptyList()
+                return "task lookup failed for $pkg: ${e.javaClass.simpleName}"
             }
             if (mine.isEmpty()) return "no running task found for $pkg"
 

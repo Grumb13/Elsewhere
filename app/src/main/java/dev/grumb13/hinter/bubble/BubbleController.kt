@@ -571,7 +571,8 @@ class BubbleController(
         // Release anti-sleep wake locks and 30 fps caps on a bounded helper thread so
         // shutdown never hangs the main thread if Shizuku shell IPC is slow.
         expanded.setPanelPower(0f, false)
-        val needsCleanup = awakeManager.anyAwake() || prefs.fpsCapped.isNotEmpty() || prefs.mutedApps.isNotEmpty() || shellIoLate
+        val needsCleanup = awakeManager.anyAwake() || prefs.awakeLockRecord != null ||
+            prefs.fpsCapped.isNotEmpty() || prefs.mutedApps.isNotEmpty() || shellIoLate
         if (needsCleanup) {
             val cleanupThread = Thread({
                 try { awakeManager.releaseAllAwake("the bubble shut down", sweep = true) } catch (_: Throwable) {}
@@ -1369,10 +1370,7 @@ class BubbleController(
             if (own > 0) "; $own app(s) in the bubble with own choices" else ""
     }
 
-    /** 1.6.7: one entry per app in the bubble for the Status orb; true = it has a frame-rate limit now. */
-    fun statusDots(): List<Boolean> = if (isShutDown) emptyList() else registry.ordered().map { fpsLimiter.isCapped(it.pkg) }
-
-    /** 1.6.9: one row per app in the bubble for the Status card "In the bubble now". */
+    /** 1.6.9: one row per app in the bubble for the Status page's "In the bubble". */
     fun statusApps(): List<StatusApp> = if (isShutDown) emptyList() else registry.ordered().map { s ->
         StatusApp(s.pkg, s.label, s.icon, StatusApp.roundFps(statusFps[s.pkg]), fpsLimiter.isCapped(s.pkg), fpsLimiter.limitOf(s.pkg))
     }
@@ -1736,7 +1734,7 @@ class BubbleController(
             if (Build.VERSION.SDK_INT >= 33) b.getParcelable("buffer", HardwareBuffer::class.java)
             else @Suppress("DEPRECATION") b.getParcelable<HardwareBuffer>("buffer")
         } catch (e: Exception) {
-            null
+            return Snap(null, null, "$how; buffer read failed: ${e.javaClass.simpleName}")
         } ?: return Snap(null, null, how)
         try {
             val rotation = b.getInt("rotation", -1)
@@ -1755,12 +1753,12 @@ class BubbleController(
             val bitmap = try {
                 Bitmap.wrapHardwareBuffer(buf, space)
             } catch (e: Exception) {
-                null
+                return Snap(null, null, "$how; bitmap failed: ${e.javaClass.simpleName}")
             }
             val spare = if (bitmap == null) null else try {
                 Bitmap.wrapHardwareBuffer(buf, space)
             } catch (e: Exception) {
-                null
+                return Snap(bitmap, null, "$how; spare failed: ${e.javaClass.simpleName}")
             }
             return if (bitmap == null) Snap(null, null, "$how; not used: could not be shown") else Snap(bitmap, spare, how)
         } finally {
@@ -2214,6 +2212,8 @@ class BubbleController(
     override fun onSettingsTap() {
         log("settings opened from the bar")
         collapse()
+        // A fading overlay still takes taps. Finish its normal cleanup before launching.
+        expanded.finishHide()
         try {
             ctx.startActivity(
                 Intent(ctx, MainActivity::class.java)
@@ -2243,6 +2243,14 @@ class BubbleController(
 
     override fun onPlusTap() {
         if (!pickerOpen) openPicker()
+    }
+
+    override fun onRowMoved(key: String, index: Int): Boolean {
+        if (!registry.move(key, index)) return false
+        log("$key moved to place ${index + 1} in the row")
+        // The handle's stripes and the Status page follow the row's order.
+        refreshRings()
+        return true
     }
 
     override fun onRowDropped(key: String) {
@@ -3117,17 +3125,20 @@ class BubbleController(
     override fun onScreenshotTap() {
         val key = shownKey ?: return
         val s = registry.get(key) ?: return
-        val bmp = expanded.panel.capture()
+        expanded.panel.captureLater(saveIo) { saveScreenshot(key, s.label, it) }
+    }
+
+    private fun saveScreenshot(key: String, label: String, bmp: Bitmap?) {
         if (bmp == null) {
-            toast(ctx.getString(R.string.bubble_screenshot_not_ready))
+            if (!isShutDown) toast(ctx.getString(R.string.bubble_screenshot_not_ready))
             return
         }
-        expanded.flashContent()
+        if (shownKey == key) expanded.flashContent()
         val size = "${bmp.width}x${bmp.height}"
         try {
             saveIo.execute {
                 val err = try {
-                    ScreenshotSaver.save(ctx.applicationContext, bmp, s.label)
+                    ScreenshotSaver.save(ctx.applicationContext, bmp, label)
                     null
                 } catch (e: Exception) {
                     "${e.javaClass.simpleName}: ${e.message}"

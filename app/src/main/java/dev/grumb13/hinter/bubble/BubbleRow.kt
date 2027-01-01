@@ -39,6 +39,29 @@ internal object BubbleRow {
     /** True when "+" was absent and is now back in the row (the bubble dropped below its cap). */
     fun plusReenters(hadPlus: Boolean, hasPlus: Boolean): Boolean = hasPlus && !hadPlus
 
+    /** [keys] with [key] at place [index]. */
+    fun moved(keys: List<String>, key: String, index: Int): List<String> {
+        if (key !in keys) return keys
+        val out = ArrayList(keys)
+        out.remove(key)
+        out.add(index.coerceIn(0, out.size), key)
+        return out
+    }
+
+    /**
+     * The place among [apps] whose slot is nearest to [centreY], the middle of the
+     * dragged [key]; [current] wins a tie, so the row does not flicker on the line.
+     */
+    fun slotFor(heights: Map<String, Int>, apps: List<String>, key: String, centreY: Float, gapPx: Int, current: Int): Int {
+        fun distance(i: Int): Float {
+            val top = tops(heights, order(moved(apps, key, i)), gapPx)[key] ?: return Float.MAX_VALUE
+            return kotlin.math.abs(top + (heights[key] ?: 0) / 2f - centreY)
+        }
+        var best = current
+        for (i in apps.indices) if (distance(i) < distance(best)) best = i
+        return best
+    }
+
     /**
      * Item tops for [order] using each item's current [heights] (labelled
      * items can change height with FPS/Awake text) and the stable margin rule.

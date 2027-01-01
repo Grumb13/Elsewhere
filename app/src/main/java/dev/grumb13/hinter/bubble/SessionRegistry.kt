@@ -40,6 +40,16 @@ class SessionRegistry<T>(private val keyOf: (T) -> String) {
         return removed
     }
 
+    /** Moves [key] to place [index] (0 = top). Returns false when that changes nothing. */
+    fun move(key: String, index: Int): Boolean {
+        val from = items.indexOfFirst { keyOf(it) == key }
+        if (from < 0) return false
+        val to = index.coerceIn(0, items.size - 1)
+        if (to == from) return false
+        items.add(to, items.removeAt(from))
+        return true
+    }
+
     /** Records that [key] is now shown. Does NOT reorder the row. */
     fun markShown(key: String) {
         if (contains(key)) lastShown = key

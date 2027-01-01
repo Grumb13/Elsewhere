@@ -23,12 +23,54 @@ object AwakeLocks {
     const val TYPE = "SCREEN_BRIGHT_WAKE_LOCK"
     const val LIST = "/system/bin/cmd power set-wakelock list"
 
+    /** Our own wake-lock record: the boot it belongs to and the bubble display ids we acquired. */
+    data class Record(val bootId: String, val displays: Set<Int>)
+
     fun acquire(displayId: Int) = "/system/bin/cmd power set-wakelock acquire -d $displayId $TYPE"
     fun release(displayId: Int) = "/system/bin/cmd power set-wakelock release -d $displayId $TYPE"
 
     // "Display 34, wakelock type: SCREEN_BRIGHT_WAKE_LOCK: WakeLock{1a2b3c held=true, refCount=1}"
     // 1.7.0: any letter case and spacing (a maker's build may print it differently).
     private val LINE = Regex("""display\s+(-?\d+)\s*,\s*wakelock\s+type\s*:\s*([A-Za-z_]+)\s*:.*\bheld\s*=\s*(true|false)""", RegexOption.IGNORE_CASE)
+
+    /** Stores [displays] together with the boot id so ids reused after a reboot are never mistaken for ours. */
+    fun record(bootId: String, displays: Collection<Int>): String {
+        if (bootId.isBlank()) return ""
+        val ids = displays.filter { it > 0 }.distinct().sorted()
+        return "$bootId|${ids.joinToString(",")}"
+    }
+
+    /** Reads a record written by [record], or null when it is missing or malformed. */
+    fun parseRecord(raw: String?): Record? {
+        if (raw.isNullOrBlank()) return null
+        val sep = raw.indexOf('|')
+        if (sep <= 0) return null
+        val boot = raw.substring(0, sep).trim()
+        if (boot.isEmpty()) return null
+        val idsPart = raw.substring(sep + 1).trim()
+        val ids = HashSet<Int>()
+        if (idsPart.isNotEmpty()) {
+            for (part in idsPart.split(',')) {
+                val id = part.trim().toIntOrNull() ?: return null
+                if (id <= 0) return null
+                ids += id
+            }
+        }
+        return Record(boot, ids)
+    }
+
+    /**
+     * Displays safe to release as crash leftovers: recorded by our instance, same boot,
+     * still listed held, and not a live display of this run.
+     */
+    fun leftovers(record: Record?, bootId: String?, listed: List<Int>, live: Set<Int>): List<Int> {
+        if (record == null || bootId.isNullOrBlank() || record.bootId != bootId) return emptyList()
+        return listed.filter { it > 0 && it in record.displays && it !in live }.distinct()
+    }
+
+    /** Whether [LIST] was answered at all; an error says nothing about which locks are held. */
+    fun listed(out: String?): Boolean =
+        out != null && listOf("error", "exception", "denial", "permission").none { out.contains(it, ignoreCase = true) }
 
     /** Bubble displays (id > 0) whose [TYPE] lock is held, from the output of [LIST]. */
     fun held(listOutput: String?): List<Int> = listOutput.orEmpty().lineSequence()
@@ -56,9 +98,11 @@ object AwakeLocks {
         return "wakelock" in o && "error" !in o && "exception" !in o && "denial" !in o && "permission" !in o
     }
 
+    fun releaseConfirmed(out: String?): Boolean = out?.trim().equals("released", true) || answered(out)
+
     /** Returns the ids whose release was not confirmed, for the next cleanup pass. */
     fun releaseLeftovers(listed: List<Int>, live: Set<Int>, shell: (String) -> String?): List<Int> =
-        listed.filter { it !in live && !answered(shell(release(it))) }
+        listed.filter { it !in live && !releaseConfirmed(shell(release(it))) }
 
     /** Displays to lock and displays to let go, from the wanted and the held ones. */
     fun plan(wanted: Set<Int>, held: Set<Int>): Pair<Set<Int>, Set<Int>> = (wanted - held) to (held - wanted)

@@ -10,10 +10,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.PointF
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
@@ -21,14 +19,12 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -136,6 +132,30 @@ internal class AppPlacementTracker {
     fun clear() = launches.clear()
 }
 
+/**
+ * How long an app's first picture must stand before the panel opens. An app that is new on its
+ * display may still redraw; one that has already stood there, in the same size, only comes back.
+ */
+internal class AppSettle(private val fullMs: Long, private val backMs: Long) {
+    private data class Place(val sessionId: Long, val displayId: Int, val spec: DisplaySpec)
+    private val stood = HashMap<String, Place>()
+
+    fun waitMs(key: String, sessionId: Long?, displayId: Int?, spec: DisplaySpec?, blackFrames: Int): Long {
+        val place = place(sessionId, displayId, spec) ?: return fullMs
+        // Black frames: the app is waking up, not just coming back.
+        return if (blackFrames == 0 && stood[key] == place) backMs else fullMs
+    }
+
+    /** [key] was shown with a real picture; anything unknown about it means the full wait next time. */
+    fun shown(key: String, sessionId: Long?, displayId: Int?, spec: DisplaySpec?) {
+        val place = place(sessionId, displayId, spec)
+        if (place != null) stood[key] = place else stood -= key
+    }
+
+    private fun place(sessionId: Long?, displayId: Int?, spec: DisplaySpec?): Place? =
+        if (sessionId == null || displayId == null || spec == null) null else Place(sessionId, displayId, spec)
+}
+
 internal enum class AppWaitDeadlineAction { SHOW_NOW, DEFER, SHOW_AT_HARD_LIMIT }
 
 /**
@@ -181,6 +201,9 @@ class ExpandedWindow(
         fun onRowTap(key: String)
         fun onPlusTap()
         fun onRowDropped(key: String)
+
+        /** An app was put at place [index] among the apps in the row; false = nothing changed. */
+        fun onRowMoved(key: String, index: Int): Boolean
         fun onBackKey(action: Int)
 
         // The bar under the panel: one button per action, side by side.
@@ -294,6 +317,7 @@ class ExpandedWindow(
     /** Identity of the session currently selected; stale launch callbacks fail closed. */
     private var selectedSessionId: Long? = null
     private val appLaunches = AppPlacementTracker()
+    private val appSettle = AppSettle(APP_SETTLE_MS, APP_BACK_SETTLE_MS)
 
     /** Lab 3: diagnosis lines for the log (set by the controller). */
     var trace: ((String) -> Unit)? = null
@@ -848,7 +872,7 @@ class ExpandedWindow(
             bubbleFrame.setShowTip(false)
             fade(manageBar, 0f, 80); retractBar()
             fade(scrim, 0f, 260); fade(cover, 0f, 200)
-            runLiquid(LIQUID_CLOSE_MS, onFrame = { p ->
+            runLiquid("close", LIQUID_CLOSE_MS, onFrame = { p ->
                 val f = CardMorph.liquidClose(box, target, p, cardRadius)
                 applyCard(f.transform)
                 round(f.visualRadius)
@@ -1296,7 +1320,7 @@ class ExpandedWindow(
             val base = card.alpha
             bubbleFrame.setShowTip(false)
             var absorbed = false
-            runLiquid(LIQUID_CLOSE_MS, onFrame = { p ->
+            runLiquid("close to bar", LIQUID_CLOSE_MS, onFrame = { p ->
                 val f = CardMorph.liquidClose(box, target, p, cardRadius)
                 applyCard(f.transform)
                 round(f.visualRadius)
@@ -1706,7 +1730,7 @@ class ExpandedWindow(
         animateIconLiquid(selected, launch = true)
         bubbleFrame.setShowTip(false)
         bubbleFrame.visibility = View.VISIBLE
-        runLiquid(LIQUID_OPEN_MS, onFrame = { p ->
+        runLiquid("open", LIQUID_OPEN_MS, onFrame = { p ->
             val f = CardMorph.liquidOpen(box, anchor, p, cardRadius)
             applyCard(f.transform)
             round(f.visualRadius)
@@ -1727,7 +1751,7 @@ class ExpandedWindow(
     }
 
     /** Drives a linear 0..1 animation whose curves live in [CardMorph.liquidOpen] / [CardMorph.liquidClose]. */
-    private fun runLiquid(durationMs: Long, onFrame: (Float) -> Unit, onDone: () -> Unit) {
+    private fun runLiquid(name: String, durationMs: Long, onFrame: (Float) -> Unit, onDone: () -> Unit) {
         cancelMorph()
         if (animationsDisabled()) {
             onFrame(1f)
@@ -1742,7 +1766,11 @@ class ExpandedWindow(
         onFrame(0f)
         val a = ValueAnimator.ofFloat(0f, 1f).setDuration(look.anim.durationMillis(durationMs))
         a.interpolator = LINEAR
-        a.addUpdateListener { onFrame(it.animatedValue as Float) }
+        val pace = AnimationPace(name, System.nanoTime())
+        a.addUpdateListener {
+            pace.step(System.nanoTime())
+            onFrame(it.animatedValue as Float)
+        }
         a.addListener(object : AnimatorListenerAdapter() {
             private var canceled = false
             override fun onAnimationCancel(animation: Animator) {
@@ -1754,6 +1782,7 @@ class ExpandedWindow(
             override fun onAnimationEnd(animation: Animator) {
                 if (morphCalm === animation) morphCalm = null
                 if (!canceled) {
+                    trace?.invoke(pace.summary())
                     onFrame(1f)
                     onDone()
                 }
@@ -2073,10 +2102,6 @@ class ExpandedWindow(
         }
     }
 
-    private fun openSpring() = SpringForce(1f).setStiffness(OPEN_STIFFNESS).setDampingRatio(OPEN_DAMPING)
-
-    private fun closeSpring() = SpringForce(1f).setStiffness(CLOSE_STIFFNESS).setDampingRatio(CLOSE_DAMPING)
-
     // ---- content ------------------------------------------------------------
 
     /**
@@ -2389,7 +2414,7 @@ class ExpandedWindow(
 
     /**
      * Runs [action] once [key] is placed on its display and has drawn:
-     * [APP_SETTLE_MS] after its next frame with a picture, or after [maxMs] at
+     * settled (see [AppSettle]) after its next frame with a picture, or after [maxMs] at
      * the latest. While its launch is still queued/started the timeout defers
      * up to [AppWaitDeadline.hardDeadline], then falls back and shows anyway.
      * Lab6b: plain black frames do not count - a game woken from the
@@ -2419,21 +2444,43 @@ class ExpandedWindow(
         panel.onNextFrame = { awaitPicture(w) }
     }
 
-    /** Lab6b: on each new frame, throttled to avoid redundant GPU readbacks while waiting for a picture. */
+    /**
+     * Lab6b: on each new frame, throttled to avoid redundant GPU readbacks while waiting for a
+     * picture. A frame that comes too soon, or during a look, is looked at afterwards: it may be
+     * the app's last one for a while.
+     */
     private fun awaitPicture(w: AppWait) {
-        if (appWait !== w) return
+        if (appWait !== w || w.framedAt > 0L) return
+        panel.onNextFrame = { awaitPicture(w) }
+        if (w.checking) {
+            w.checkAgain = true
+            return
+        }
         val now = SystemClock.uptimeMillis()
-        if (w.lastPictureCheckAt > 0L && now - w.lastPictureCheckAt < PICTURE_POLL_MIN_MS) {
-            panel.onNextFrame = { awaitPicture(w) }
+        val tooSoon = if (w.lastPictureCheckAt > 0L) w.lastPictureCheckAt + PICTURE_POLL_MIN_MS - now else 0L
+        if (tooSoon > 0L) {
+            root.removeCallbacks(w.look)
+            root.postDelayed(w.look, tooSoon)
             return
         }
         w.lastPictureCheckAt = now
-        if (panel.hasPicture()) {
-            w.framedAt = now
-            root.postDelayed(w, APP_SETTLE_MS)
-        } else {
-            w.blackFrames++
-            panel.onNextFrame = { awaitPicture(w) }
+        w.checking = true
+        w.checkAgain = false
+        panel.checkPicture { picture ->
+            w.checking = false
+            if (appWait !== w) return@checkPicture
+            if (!picture) w.blackFrames++
+            if (picture || w.key in blackApps) {
+                w.black = !picture
+                w.framedAt = now
+                w.lookMs = SystemClock.uptimeMillis() - now
+                panel.onNextFrame = null
+                // The look took a moment of its own; the settling counts from the frame.
+                val settle = appSettle.waitMs(w.key, w.sessionId, w.launchDisplayId, contentSpec, w.blackFrames)
+                root.postDelayed(w, (now + settle - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+            } else if (w.checkAgain) {
+                awaitPicture(w)
+            }
         }
     }
 
@@ -2441,6 +2488,22 @@ class ExpandedWindow(
         val w = appWait ?: return
         appWait = null
         root.removeCallbacks(w)
+        root.removeCallbacks(w.look)
+    }
+
+    /**
+     * Apps that only ever drew black the last time they opened (copy-protected video): waiting
+     * the full time again would only hold the opening up. Looked at once more a little later:
+     * a game that was only slow to load must not stay in here.
+     */
+    private val blackApps = HashSet<String>()
+
+    private fun lookAgainLater(key: String) {
+        root.postDelayed({
+            if (key in blackApps && appWait == null && panel.isShowing(key)) {
+                panel.checkPicture { picture -> if (picture && panel.isShowing(key)) blackApps -= key }
+            }
+        }, BLACK_LOOK_AGAIN_MS)
     }
 
     /** One wait for an app to show; runs its action once, from the frame path or the timeout. */
@@ -2458,7 +2521,12 @@ class ExpandedWindow(
         var placedAt = 0L
         var framedAt = 0L
         var lastPictureCheckAt = 0L
+        var lookMs = 0L
         var blackFrames = 0
+        var checking = false
+        var checkAgain = false
+        var black = false
+        val look = Runnable { awaitPicture(this) }
 
         override fun run() {
             if (appWait !== this) return
@@ -2491,16 +2559,22 @@ class ExpandedWindow(
         if (appWait !== w) return
         appWait = null
         root.removeCallbacks(w)
+        root.removeCallbacks(w.look)
         val key = w.key
         val start = w.start
         val placedAt = w.placedAt
         val framedAt = w.framedAt
         val blackFrames = w.blackFrames
         val ms = SystemClock.uptimeMillis() - start
+        if (placedAt > 0 && framedAt == 0L && blackFrames > 0) blackApps += key
+        else if (framedAt > 0 && !w.black) blackApps -= key
+        if (key in blackApps) lookAgainLater(key)
+        if (framedAt > 0 && !w.black) appSettle.shown(key, w.sessionId, w.launchDisplayId, contentSpec)
         val black = if (blackFrames > 0) ", $blackFrames black frame(s) skipped" else ""
         trace?.invoke(
             when {
-                framedAt > 0 -> "panel: $key shows after $ms ms (placed after ${placedAt - start} ms, drew ${framedAt - placedAt} ms later$black)"
+                w.black -> "panel: $key shows after $ms ms, still black as last time"
+                framedAt > 0 -> "panel: $key shows after $ms ms (placed after ${placedAt - start} ms, drew ${framedAt - placedAt} ms later, looked ${w.lookMs} ms$black)"
                 blackFrames > 0 -> "panel: $key placed after ${placedAt - start} ms but drew only black ($blackFrames frames) - shown after $ms ms anyway"
                 placedAt > 0 -> "panel: $key placed after ${placedAt - start} ms but drew nothing - shown after $ms ms anyway"
                 else -> "panel: $key not placed within $ms ms - shown anyway"
@@ -2686,75 +2760,6 @@ class ExpandedWindow(
             }
             startPost = r
             root.post(r)
-        }
-    }
-
-    /**
-     * Vertical switch slide matching the vertical sidebar: [shot] (the old app's
-     * last picture) lies over the new panel until the new app's first frame is in
-     * (at most [SWITCH_WAIT_MS]); then the new app slides vertically in from the
-     * direction of its sidebar icon (up from below if [fromBottom], down from
-     * above otherwise) while the old picture shifts slightly the opposite way and fades.
-     */
-    private fun slideIn(shot: Bitmap, fromBottom: Boolean) {
-        val old = ImageView(ctx).apply {
-            setImageBitmap(shot)
-            scaleType = ImageView.ScaleType.FIT_XY
-        }
-        content.addView(old, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        var anim: ValueAnimator? = null
-        val t = ContentTransition { _ ->
-            cancelFrameWait()
-            anim?.let { anim = null; it.cancel() }
-            (old.parent as? ViewGroup)?.removeView(old)
-            old.setImageDrawable(null)
-            panel.translationY = 0f
-            panel.alpha = 1f
-            panel.scaleX = 1f
-            panel.scaleY = 1f
-            if (!shot.isRecycled) {
-                if (root.isAttachedToWindow) root.post { if (!shot.isRecycled) shot.recycle() }
-                else shot.recycle()
-            }
-        }
-        current = t
-        afterFirstFrame(SWITCH_WAIT_MS) {
-            if (current !== t) return@afterFirstFrame
-            val h = content.height.toFloat()
-            val duration = look.anim.durationMillis(SWITCH_MS)
-            if (h <= 0f || duration <= 0L) {
-                t.end(false)
-                return@afterFirstFrame
-            }
-            val startFrame = verticalSlideFrame(h, fromBottom, 0f)
-            // Cohesive Shared-Axis Y + depth glide synced with the sliding pointer.
-            panel.bringToFront()
-            panel.translationY = startFrame.incomingY
-            panel.alpha = startFrame.incomingAlpha
-            panel.scaleX = startFrame.incomingScale
-            panel.scaleY = startFrame.incomingScale
-            val a = ValueAnimator.ofFloat(0f, 1f).setDuration(duration)
-            a.interpolator = EMPHASIZED_DECEL
-            a.addUpdateListener { va ->
-                val p = va.animatedValue as Float
-                val f = verticalSlideFrame(h, fromBottom, p)
-                panel.translationY = f.incomingY
-                panel.alpha = f.incomingAlpha
-                panel.scaleX = f.incomingScale
-                panel.scaleY = f.incomingScale
-                old.translationY = f.outgoingY
-                old.alpha = f.outgoingAlpha
-                old.scaleX = f.outgoingScale
-                old.scaleY = f.outgoingScale
-            }
-            a.addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (anim === animation) anim = null
-                    t.end(false)
-                }
-            })
-            anim = a
-            a.start()
         }
     }
 
@@ -3269,6 +3274,9 @@ class ExpandedWindow(
         )
         v.applyLook(look, palette)
         attachDrag(v, s.pkg)
+        // The same move without a drag, for TalkBack.
+        ViewCompat.addAccessibilityAction(v, ctx.getString(R.string.bubble_move_up)) { _, _ -> moveRowItem(s.pkg, -1) }
+        ViewCompat.addAccessibilityAction(v, ctx.getString(R.string.bubble_move_down)) { _, _ -> moveRowItem(s.pkg, 1) }
         return v
     }
 
@@ -3300,7 +3308,76 @@ class ExpandedWindow(
         }
     }
 
-    // ---- drag a row bubble to the "full screen" target ------------------------
+    // ---- drag a row bubble: along the row to move it, or to the "full screen" target ----
+
+    private fun rowApps(): List<String> = rowItems.keys.filter { it != PLUS }
+
+    private fun rowHeights(): Map<String, Int> = rowItems.mapValues { (_, v) -> v.height }
+
+    /** How far every item moves when [key] goes to place [index]. */
+    private fun rowShifts(key: String, index: Int): Map<String, Int> {
+        val apps = rowApps()
+        val heights = rowHeights()
+        val now = BubbleRow.tops(heights, BubbleRow.order(apps), rowGap)
+        val then = BubbleRow.tops(heights, BubbleRow.order(BubbleRow.moved(apps, key, index)), rowGap)
+        return now.mapValues { (k, top) -> (then[k] ?: top) - top }
+    }
+
+    /** While [key] is dragged: the other apps make room for it at place [index]. */
+    private fun previewRowMove(key: String, index: Int) {
+        rowShifts(key, index).forEach { (k, dy) ->
+            val v = rowItems[k] ?: return@forEach
+            if (k == key) return@forEach
+            v.animate().cancel()
+            if (animationsDisabled()) v.translationY = dy.toFloat()
+            else v.animate().translationY(dy.toFloat())
+                .setDuration(look.anim.durationMillis(ROW_MOVE_MS))
+                .setStartDelay(0L).setInterpolator(CALM).start()
+        }
+    }
+
+    /**
+     * Puts the views in the new order. Each keeps its place on the screen (the shift is
+     * taken out of its translation) and slides the rest of the way. Returns how far
+     * [key]'s own slot moved.
+     */
+    private fun commitRowMove(key: String, index: Int): Int {
+        val shifts = rowShifts(key, index)
+        val views = LinkedHashMap(rowItems)
+        val order = BubbleRow.order(BubbleRow.moved(rowApps(), key, index))
+        cancelRowSlideWait()
+        rowList.removeAllViews()
+        rowItems.clear()
+        order.forEach { k -> views[k]?.let { addRowItem(k, it) } }
+        rowItems.forEach { (k, v) ->
+            if (k == key) return@forEach
+            v.animate().cancel()
+            v.translationY -= shifts[k] ?: 0
+            if (v.translationY == 0f) return@forEach
+            if (animationsDisabled()) v.translationY = 0f
+            else v.animate().translationY(0f)
+                .setDuration(look.anim.durationMillis(ROW_MOVE_MS))
+                .setStartDelay(0L).setInterpolator(CALM).start()
+        }
+        animateCaretNext = true
+        row.post { placeCaret() }
+        return shifts[key] ?: 0
+    }
+
+    private fun moveRowItem(key: String, by: Int): Boolean {
+        val to = rowApps().indexOf(key) + by
+        if (to !in rowApps().indices || !listener.onRowMoved(key, to)) return false
+        val shift = commitRowMove(key, to)
+        rowItems[key]?.let { v ->
+            v.animate().cancel()
+            if (!animationsDisabled()) {
+                v.translationY = -shift.toFloat()
+                v.animate().translationY(0f).setDuration(look.anim.durationMillis(ROW_MOVE_MS))
+                    .setStartDelay(0L).setInterpolator(CALM).start()
+            }
+        }
+        return true
+    }
 
     private fun attachDrag(v: View, key: String) {
         var downX = 0f
@@ -3308,6 +3385,9 @@ class ExpandedWindow(
         var dragging = false
         var captured = false
         var base = PointF()
+        // The place in the row it would land on now, and the one it came from.
+        var slot = 0
+        var home = 0
         // 1.6.7: holding an app opens its menu; moving first is a drag as before.
         var longPressed = false
         val longPress = Runnable {
@@ -3351,6 +3431,8 @@ class ExpandedWindow(
                         v.getLocationOnScreen(loc)
                         base = PointF(loc[0] - v.translationX + v.width / 2f, loc[1] - v.translationY + v.height / 2f)
                         beginRowDrag(v)
+                        home = rowApps().indexOf(key)
+                        slot = home
                     }
                     if (dragging) {
                         val t = drop.targetCentre()
@@ -3367,6 +3449,16 @@ class ExpandedWindow(
                             targetView.translationX = dx
                             targetView.translationY = dy
                         }
+                        // Over the bar it takes a new place; away from it the row closes up again.
+                        val overBar = !captured && kotlin.math.abs(dx) < sideBarW
+                        val to = if (overBar && home >= 0) BubbleRow.slotFor(
+                            rowHeights(), rowApps(), key, v.top + v.height / 2f + dy, rowGap, slot
+                        ) else home
+                        if (to != slot) {
+                            slot = to
+                            LookAndroid.tick(v, look)
+                            previewRowMove(key, slot)
+                        }
                     }
                 }
 
@@ -3376,13 +3468,21 @@ class ExpandedWindow(
                     if (longPressed) return@setOnTouchListener true
                     if (!dragging) {
                         v.performClick()
-                    } else endRowDrag(v, key, captured)
+                    } else {
+                        // Putting the views in a new order cancels this touch: it is over already.
+                        dragging = false
+                        endRowDrag(v, key, captured, if (slot != home) slot else null)
+                    }
                 }
 
                 MotionEvent.ACTION_CANCEL -> {
                     v.removeCallbacks(longPress)
                     v.parent?.requestDisallowInterceptTouchEvent(false)
-                    if (dragging) endRowDrag(v, key, false)
+                    if (dragging) {
+                        dragging = false
+                        if (slot != home) previewRowMove(key, home)
+                        endRowDrag(v, key, false, null)
+                    }
                 }
             }
             true
@@ -3459,7 +3559,8 @@ class ExpandedWindow(
         drop.appear()
     }
 
-    private fun endRowDrag(v: View, key: String, captured: Boolean) {
+    /** [slot]: the app's new place in the row, null = back to where it was. */
+    private fun endRowDrag(v: View, key: String, captured: Boolean, slot: Int?) {
         cancelDragSprings()
         drop.disappear()
         if (captured) {
@@ -3483,6 +3584,13 @@ class ExpandedWindow(
             bubbleFrame.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
         }
         val targetView: View = dragMirror ?: v
+        // The lifted picture hangs in the window and lands on the new slot; the view itself
+        // is in that slot already, so without a picture it starts that much further back.
+        var landing = 0f
+        if (slot != null && rowItems[key] === v && listener.onRowMoved(key, slot)) {
+            val shift = commitRowMove(key, slot).toFloat()
+            if (targetView === v) v.translationY -= shift else landing = shift
+        }
         if (animationsDisabled()) {
             v.translationX = 0f
             v.translationY = 0f
@@ -3491,7 +3599,8 @@ class ExpandedWindow(
         } else {
             var remaining = 2
             listOf(DynamicAnimation.TRANSLATION_X, DynamicAnimation.TRANSLATION_Y).forEach { prop ->
-                val springAnim = SpringAnimation(targetView, prop, 0f).apply {
+                val end = if (prop === DynamicAnimation.TRANSLATION_Y) landing else 0f
+                val springAnim = SpringAnimation(targetView, prop, end).apply {
                     spring.stiffness = look.anim.scaleSpringStiffness(SpringForce.STIFFNESS_MEDIUM)
                     spring.dampingRatio = SpringForce.DAMPING_RATIO_LOW_BOUNCY
                 }
@@ -3510,6 +3619,8 @@ class ExpandedWindow(
 
     companion object {
         const val PLUS = BubbleRow.PLUS
+        /** The other apps make room for the one being dragged along the row. */
+        private const val ROW_MOVE_MS = 180L
         private const val TILE_TEXT = 0
         private const val TILE_CLOSE = 1
         private const val TILE_STALLED = 2
@@ -3538,14 +3649,6 @@ class ExpandedWindow(
         /** Cohesive fluid unfurl when opening the bubble or picker from the sidebar (legacy constant). */
         const val OPEN_GLIDE_MS = 300L
 
-        /** Opening (legacy constants retained for reference). */
-        const val OPEN_STIFFNESS = 420f
-        const val OPEN_DAMPING = 0.72f
-
-        /** Closing into the bubble: no bounce in the card (the bubble gives the little hop). */
-        const val CLOSE_STIFFNESS = 600f
-        const val CLOSE_DAMPING = 1f
-
         /** The calm zooms to and from full screen (a bouncing whole screen looks restless). */
         const val ZOOM_TO_FULL_MS = 340L
         /** Lab6: was 400 ms on CALM, which did nearly all of it in the first ~80 ms (a snap); now even on GLIDE. */
@@ -3559,6 +3662,10 @@ class ExpandedWindow(
          * frame once it is on its display (a moved app may still redraw).
          */
         const val APP_SETTLE_MS = 120L
+
+        /** The same for an app that already stood on that display in that size: see [AppSettle]. */
+        const val APP_BACK_SETTLE_MS = 40L
+        const val BLACK_LOOK_AGAIN_MS = 5000L
 
         /** Step of the closing at which the bubble shows again. */
         const val LAND_AT = 0.7f
@@ -3574,35 +3681,7 @@ class ExpandedWindow(
 
         // ---- Lab 2: inside the open panel (mockup scenes 7 and 8) ----
 
-        /** Switching apps: cohesive Shared-Axis Y + subtle depth slide synced with the sliding pointer. */
-        const val SWITCH_MS = 280L
-        const val SWITCH_OLD_SHIFT = 0.16f
-        const val SWITCH_NEW_SHIFT = 0.22f
-
-        internal data class SlideFrame(
-            val incomingY: Float,
-            val outgoingY: Float,
-            val outgoingAlpha: Float,
-            val incomingAlpha: Float = 1f,
-            val incomingScale: Float = 1f,
-            val outgoingScale: Float = 1f
-        )
-
-        /** Pure vertical switch-slide frame geometry (matches the vertical sidebar). */
-        internal fun verticalSlideFrame(height: Float, fromBottom: Boolean, progress: Float): SlideFrame {
-            val p = progress.coerceIn(0f, 1f)
-            val dir = if (fromBottom) 1f else -1f
-            return SlideFrame(
-                incomingY = height * dir * SWITCH_NEW_SHIFT * (1f - p),
-                outgoingY = -height * dir * SWITCH_OLD_SHIFT * p,
-                outgoingAlpha = (1f - p / 0.65f).coerceIn(0f, 1f),
-                incomingAlpha = (p / 0.55f).coerceIn(0f, 1f),
-                incomingScale = 0.955f + 0.045f * p,
-                outgoingScale = 1f - 0.045f * p
-            )
-        }
-
-        /** Switching apps: the slide waits at most this long for the new app's first frame. */
+        /** Switching apps: the change waits at most this long for the new app's first frame. */
         const val SWITCH_WAIT_MS = 200L
 
         /** The caret slides to the selected app in lockstep with the app switch. */

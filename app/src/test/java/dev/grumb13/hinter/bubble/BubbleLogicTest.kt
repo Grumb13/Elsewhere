@@ -75,6 +75,21 @@ class SessionRegistryTest {
     private fun registry() = SessionRegistry<String> { it }
 
     @Test
+    fun movedAppKeepsItsPlaceWhileSwitching() {
+        val r = registry()
+        listOf("a", "b", "c").forEach { r.add(it) }
+        assertEquals(listOf("c", "b", "a"), r.ordered())
+        assertTrue(r.move("a", 0))
+        r.markShown("b")
+        assertEquals(listOf("a", "c", "b"), r.ordered())
+        assertEquals("b", r.lastShown)
+        assertTrue(r.move("a", 99))
+        assertEquals(listOf("c", "b", "a"), r.ordered())
+        assertFalse(r.move("a", 2))
+        assertFalse(r.move("gone", 0))
+    }
+
+    @Test
     fun newestComesFirstAndOrderIsStable() {
         val r = registry()
         r.add("a"); r.add("b"); r.add("c")

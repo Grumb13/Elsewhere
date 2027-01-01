@@ -6,6 +6,12 @@ import org.junit.Test
 
 class MainDestinationTest {
     @Test
+    fun explicitGearRequestWinsOverAnOlderPage() {
+        assertEquals(MainDestination.SETTINGS, MainDestination.restore(R.id.nav_status, R.id.nav_settings))
+        assertEquals(MainDestination.BEHAVIOR, MainDestination.restore(R.id.nav_behavior, 0))
+    }
+
+    @Test
     fun savedMenuIdRestoresTheSelectedDestination() {
         assertEquals(MainDestination.APPEARANCE, MainDestination.restore(R.id.nav_appearance))
         assertEquals(MainDestination.SETTINGS, MainDestination.restore(R.id.nav_settings))
@@ -26,9 +32,9 @@ class MainDestinationTest {
 
     @Test
     fun destinationsHaveUniqueIdsAndFragmentTags() {
-        assertEquals(3, MainDestination.entries.size)
-        assertEquals(3, MainDestination.entries.map { it.menuId }.distinct().size)
-        assertEquals(3, MainDestination.entries.map { it.fragmentTag }.distinct().size)
+        assertEquals(5, MainDestination.entries.size)
+        assertEquals(5, MainDestination.entries.map { it.menuId }.distinct().size)
+        assertEquals(5, MainDestination.entries.map { it.fragmentTag }.distinct().size)
     }
 
     @Test

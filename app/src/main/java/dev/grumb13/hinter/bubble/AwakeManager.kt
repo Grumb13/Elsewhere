@@ -3,6 +3,7 @@ package dev.grumb13.hinter.bubble
 import android.content.Context
 import android.os.Handler
 import android.os.SystemClock
+import android.provider.Settings
 import android.widget.Toast
 import dev.grumb13.hinter.Prefs
 import dev.grumb13.hinter.R
@@ -49,6 +50,32 @@ internal class AwakeManager(
     private val awakeHeld: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     private val awakeNotifier = AwakeNotifier(ctx.applicationContext)
     private val lastRecoveryAt = HashMap<String, Long>()
+    private val recordLock = Any()
+
+    /** Android counts every start of the phone; display ids begin again then. */
+    private fun currentBootId(): String? = try {
+        Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 }?.toString()
+    } catch (e: RuntimeException) {
+        log("anti-sleep: boot count unavailable (${e.javaClass.simpleName})")
+        null
+    }
+
+    /** Records that our instance holds (or is about to take) [id], so a crash leaves a trustworthy trail. */
+    private fun recordAwake(id: Int) {
+        val boot = currentBootId() ?: return
+        synchronized(recordLock) {
+            val rec = AwakeLocks.parseRecord(prefs.awakeLockRecord)?.takeIf { it.bootId == boot }
+            prefs.awakeLockRecord = AwakeLocks.record(boot, rec?.displays.orEmpty() + id)
+        }
+    }
+
+    private fun unrecordAwake(id: Int) {
+        synchronized(recordLock) {
+            val rec = AwakeLocks.parseRecord(prefs.awakeLockRecord) ?: return
+            val ids = rec.displays - id
+            prefs.awakeLockRecord = if (ids.isEmpty()) null else AwakeLocks.record(rec.bootId, ids)
+        }
+    }
 
     var rehoming: String? = null
         private set
@@ -164,8 +191,9 @@ internal class AwakeManager(
                     val out = shellOrNull(AwakeLocks.release(id))
                     // 1.7.0: only an answer that shows the lock counts; an "Error: ..." kept
                     // the lock held while it was dropped from tracking (battery).
-                    if (AwakeLocks.answered(out)) {
+                    if (AwakeLocks.releaseConfirmed(out)) {
                         awakeHeld.remove(id)
+                        unrecordAwake(id)
                         lines += "released on display $id: ${AwakeLocks.oneLine(out)}"
                     } else {
                         lines += "release FAILED on display $id (${if (out == null) "no Shizuku" else AwakeLocks.oneLine(out)}) - keeping tracked, tried again at the next look"
@@ -199,6 +227,8 @@ internal class AwakeManager(
                                 return@forEach
                             }
                             if (pkg == null || ids[pkg] != id || isShutDown()) return@forEach
+                            // Before the command, and kept until a confirmed release: a lost answer may still mean a held lock.
+                            recordAwake(id)
                             val out = shellOrNull(AwakeLocks.acquire(id))
                             if (out == null) {
                                 lines += "acquire skipped (no Shizuku) on display $id ($pkg, group $group)"
@@ -208,9 +238,10 @@ internal class AwakeManager(
                             if (ok) awakeHeld.add(id)
                             else lines += "acquire not confirmed for $pkg; keeping the choice for the next sync"
                             lines += "${if (ok) "held" else "FAILED"} on display $id ($pkg, group $group): ${AwakeLocks.oneLine(out)}"
-                            if (ok && isShutDown() && AwakeLocks.answered(shellOrNull(AwakeLocks.release(id)))) {
+                            if (ok && isShutDown() && AwakeLocks.releaseConfirmed(shellOrNull(AwakeLocks.release(id)))) {
                                 // Shut down while the acquire ran: let go at once.
                                 awakeHeld.remove(id)
+                                unrecordAwake(id)
                                 lines += "released again on display $id: the bubble shut down meanwhile"
                             }
                         }
@@ -247,11 +278,20 @@ internal class AwakeManager(
     fun releaseLeftoverAwake() {
         try {
             wakeIo.execute {
-                val out = shellOrNull(AwakeLocks.LIST) ?: return@execute
+                val out = shellOrNull(AwakeLocks.LIST)
+                if (!AwakeLocks.listed(out)) return@execute // keep the record for the next start
+                val boot = currentBootId() ?: return@execute // cannot establish ownership; preserve the journal
+                val rec = AwakeLocks.parseRecord(prefs.awakeLockRecord)
                 val known = core()?.virtualDisplayIds?.values?.toSet().orEmpty()
-                val left = AwakeLocks.held(out).filter { it !in known && it !in awakeHeld }
+                val left = AwakeLocks.leftovers(
+                    rec, boot, AwakeLocks.held(out), known + awakeHeld
+                )
                 val failed = AwakeLocks.releaseLeftovers(left, known, shellOrNull)
                 awakeHeld.addAll(failed)
+                synchronized(recordLock) {
+                    val keep = awakeHeld.toSet()
+                    prefs.awakeLockRecord = if (keep.isNotEmpty()) AwakeLocks.record(boot, keep) else null
+                }
                 val released = left - failed.toSet()
                 if (released.isNotEmpty()) main.post { log("anti-sleep: released wake locks left behind on displays $released") }
                 if (failed.isNotEmpty()) main.post { log("anti-sleep: release unconfirmed for displays $failed; retrying on sync") }
@@ -263,20 +303,23 @@ internal class AwakeManager(
 
     /**
      * Lets go of every wake lock now, on the calling thread (service teardown).
-     * With [sweep] (background threads only) it also releases bubble-display locks
+     * With [sweep] (background threads only) it also releases our recorded locks
      * that `set-wakelock list` still shows, so a lock taken by a task that raced the
      * teardown is not left behind until the next start.
      */
     fun releaseAllAwake(why: String, sweep: Boolean = false) {
-        val listed = if (sweep) AwakeLocks.held(shellOrNull(AwakeLocks.LIST)) else emptyList()
+        val listed = if (!sweep) emptyList() else AwakeLocks.leftovers(
+            AwakeLocks.parseRecord(prefs.awakeLockRecord), currentBootId(), AwakeLocks.held(shellOrNull(AwakeLocks.LIST)), emptySet()
+        )
         val held = (awakeHeld.toList() + listed).distinct()
         val released = ArrayList<Int>()
         val failed = ArrayList<Int>()
         held.forEach { id ->
             val out = shellOrNull(AwakeLocks.release(id))
             // 1.7.0: an "Error: ..." answer is no release (see syncAwake).
-            if (AwakeLocks.answered(out)) {
+            if (AwakeLocks.releaseConfirmed(out)) {
                 awakeHeld.remove(id)
+                unrecordAwake(id)
                 released += id
             } else {
                 failed += id

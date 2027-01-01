@@ -9,8 +9,7 @@ import androidx.core.view.WindowInsetsCompat
  * Bottom inset for a tab's own ScrollView.
  *
  * The clearance for the floating dock lives here rather than on the activity's root, so
- * the content scrolls visibly *behind* the glass dock (which is the whole point of the
- * live blur) while the last card still comes to rest above it. The ScrollView must keep
+ * the content scrolls behind the floating dock while the last card still comes to rest above it. The ScrollView must keep
  * `clipToPadding = false`, or the content would be clipped at the padding edge instead.
  */
 internal object TabInsets {
