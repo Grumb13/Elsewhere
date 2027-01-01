@@ -57,7 +57,9 @@ class LogAdapter(
 
         fun bind(entry: LogEntry) {
             timeTv.text = entry.time
-            levelTv.text = itemView.context.getString(R.string.log_level_label, entry.level.name, LEVEL_EMOJI[entry.level].orEmpty())
+            levelTv.text = itemView.context.getString(
+                R.string.log_level_label, entry.level.name, LEVEL_EMOJI[entry.level].orEmpty()
+            )
             contentTv.text = entry.message
             container?.setBackgroundColor(LEVEL_BG_COLOR[entry.level] ?: DEFAULT_BG_COLOR)
             itemView.setOnClickListener { onEntryClick?.invoke(entry) }

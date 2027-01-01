@@ -8,6 +8,31 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val KB_PER_MB = 1024
+private const val REASON_LOW_MEMORY = 3
+private const val REASON_CRASH = 4
+private const val REASON_CRASH_NATIVE = 5
+private const val REASON_ANR = 6
+private const val REASON_INITIALIZATION_FAILURE = 7
+private const val REASON_PERMISSION_CHANGE = 8
+private const val REASON_EXCESSIVE_RESOURCE_USAGE = 9
+private const val REASON_USER_REQUESTED = 10
+private const val REASON_USER_STOPPED = 11
+private const val REASON_DEPENDENCY_DIED = 12
+private const val REASON_OTHER = 13
+private const val REASON_FREEZER = 14
+private const val REASON_PACKAGE_STATE_CHANGE = 15
+private const val REASON_PACKAGE_UPDATED = 16
+private const val IMPORTANCE_FOREGROUND = 100
+private const val IMPORTANCE_FOREGROUND_SERVICE = 125
+private const val IMPORTANCE_VISIBLE = 200
+private const val IMPORTANCE_PERCEPTIBLE = 230
+private const val IMPORTANCE_SERVICE = 300
+private const val IMPORTANCE_TOP_SLEEPING = 325
+private const val IMPORTANCE_CANT_SAVE_STATE = 350
+private const val IMPORTANCE_CACHED = 400
+private const val IMPORTANCE_GONE = 1000
+
 /**
  * Lab 8c: why the app stopped. The lab8b log shows a restart (15:08:22
  * "Attempting to start RootService" with no "bubble shut down" before it)
@@ -45,27 +70,35 @@ object CrashLog {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val log = Logging(ctx.applicationContext)
         try {
-            val am = ctx.getSystemService(ActivityManager::class.java) ?: return
-            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val seen = prefs.getLong(KEY_SEEN, 0L)
-            val exits = am.getHistoricalProcessExitReasons(ctx.packageName, 0, MAX_EXITS)
-                .filter { it.timestamp > seen }
-                .sortedBy { it.timestamp }
-            if (exits.isEmpty()) return
-            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
-            exits.forEach { x ->
-                log.i(
-                    ExitText.exit(
-                        fmt.format(Date(x.timestamp)), x.reason, x.status, x.importance,
-                        x.description, x.pss / 1024
-                    ),
-                    TAG
-                )
-            }
-            prefs.edit { putLong(KEY_SEEN, exits.last().timestamp) }
-        } catch (e: Exception) {
-            log.i("why the app stopped last time: unavailable (${e.javaClass.simpleName}: ${e.message})", TAG)
+            logExits(ctx, log)
+        } catch (expected: Exception) {
+            log.i(
+                "why the app stopped last time: unavailable (${expected.javaClass.simpleName}: ${expected.message})",
+                TAG
+            )
         }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private fun logExits(ctx: Context, log: Logging) {
+        val am = ctx.getSystemService(ActivityManager::class.java) ?: return
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val seen = prefs.getLong(KEY_SEEN, 0L)
+        val exits = am.getHistoricalProcessExitReasons(ctx.packageName, 0, MAX_EXITS)
+            .filter { it.timestamp > seen }
+            .sortedBy { it.timestamp }
+        if (exits.isEmpty()) return
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
+        exits.forEach { x ->
+            log.i(
+                ExitText.exit(
+                    fmt.format(Date(x.timestamp)),
+                    ExitText.ExitDetails(x.reason, x.status, x.importance, x.description, x.pss / KB_PER_MB)
+                ),
+                TAG
+            )
+        }
+        prefs.edit { putLong(KEY_SEEN, exits.last().timestamp) }
     }
 
     private const val MAX_EXITS = 5
@@ -80,53 +113,59 @@ object ExitText {
         return "the app crashed (thread $thread): $trace"
     }
 
-    /** One line per stop; [pssMb] 0 = unknown. */
-    fun exit(time: String, reason: Int, status: Int, importance: Int, description: String?, pssMb: Long): String =
+    /** Exit facts of one app stop, without the time. [pssMb] 0 = unknown. */
+    data class ExitDetails(
+        val reason: Int, val status: Int, val importance: Int, val description: String?, val pssMb: Long
+    )
+
+    /** One line per stop. */
+    fun exit(time: String, details: ExitDetails): String =
         buildString {
-            append("the app stopped at $time: ${reasonName(reason)}")
-            if (reason == REASON_SIGNALED) append(" (signal $status)")
-            if (reason == REASON_EXIT_SELF) append(" (status $status)")
-            description?.takeIf { it.isNotBlank() }?.let { append(" - ").append(it.trim()) }
-            append("; it was ${importanceName(importance)}")
-            if (pssMb > 0) append(", $pssMb MB")
+            append("the app stopped at $time: ${reasonName(details.reason)}")
+            if (details.reason == REASON_SIGNALED) append(" (signal ${details.status})")
+            if (details.reason == REASON_EXIT_SELF) append(" (status ${details.status})")
+            details.description?.takeIf { it.isNotBlank() }?.let { append(" - ").append(it.trim()) }
+            append("; it was ${importanceName(details.importance)}")
+            if (details.pssMb > 0) append(", ${details.pssMb} MB")
         }
 
     // ApplicationExitInfo.REASON_* (API 30+, written out so this runs on the JVM).
     private const val REASON_EXIT_SELF = 1
     private const val REASON_SIGNALED = 2
 
-    fun reasonName(reason: Int): String = when (reason) {
-        0 -> "unknown reason"
-        1 -> "it exited by itself"
-        2 -> "killed by a signal"
-        3 -> "killed for low memory"
-        4 -> "CRASH (Java)"
-        5 -> "CRASH (native)"
-        6 -> "ANR (not responding)"
-        7 -> "failed to start"
-        8 -> "a permission changed"
-        9 -> "killed for using too much (CPU/battery)"
-        10 -> "stopped by the user (force stop or swiped away)"
-        11 -> "stopped by the user (restricted)"
-        12 -> "a process it depends on died"
-        13 -> "killed by the system"
-        14 -> "frozen"
-        15 -> "the app's state changed (disabled)"
-        16 -> "the app was updated"
-        else -> "reason $reason"
-    }
+    private val REASONS = mapOf(
+        0 to "unknown reason",
+        REASON_EXIT_SELF to "it exited by itself",
+        REASON_SIGNALED to "killed by a signal",
+        REASON_LOW_MEMORY to "killed for low memory",
+        REASON_CRASH to "CRASH (Java)",
+        REASON_CRASH_NATIVE to "CRASH (native)",
+        REASON_ANR to "ANR (not responding)",
+        REASON_INITIALIZATION_FAILURE to "failed to start",
+        REASON_PERMISSION_CHANGE to "a permission changed",
+        REASON_EXCESSIVE_RESOURCE_USAGE to "killed for using too much (CPU/battery)",
+        REASON_USER_REQUESTED to "stopped by the user (force stop or swiped away)",
+        REASON_USER_STOPPED to "stopped by the user (restricted)",
+        REASON_DEPENDENCY_DIED to "a process it depends on died",
+        REASON_OTHER to "killed by the system",
+        REASON_FREEZER to "frozen",
+        REASON_PACKAGE_STATE_CHANGE to "the app's state changed (disabled)",
+        REASON_PACKAGE_UPDATED to "the app was updated",
+    )
+
+    fun reasonName(reason: Int): String = REASONS[reason] ?: "reason $reason"
 
     // ActivityManager.RunningAppProcessInfo.IMPORTANCE_*.
     fun importanceName(importance: Int): String = when (importance) {
-        100 -> "in front"
-        125 -> "a foreground service"
-        200 -> "visible"
-        230 -> "perceptible"
-        300 -> "a service"
-        325 -> "in front, screen off"
-        350 -> "a heavy app"
-        400 -> "cached"
-        1000 -> "gone"
+        IMPORTANCE_FOREGROUND -> "in front"
+        IMPORTANCE_FOREGROUND_SERVICE -> "a foreground service"
+        IMPORTANCE_VISIBLE -> "visible"
+        IMPORTANCE_PERCEPTIBLE -> "perceptible"
+        IMPORTANCE_SERVICE -> "a service"
+        IMPORTANCE_TOP_SLEEPING -> "in front, screen off"
+        IMPORTANCE_CANT_SAVE_STATE -> "a heavy app"
+        IMPORTANCE_CACHED -> "cached"
+        IMPORTANCE_GONE -> "gone"
         else -> "importance $importance"
     }
 }

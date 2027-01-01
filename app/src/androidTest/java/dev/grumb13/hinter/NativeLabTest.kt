@@ -10,7 +10,10 @@ import android.view.View
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.grumb13.hinter.lib.ImageReaderConsumer
 import dev.grumb13.hinter.lib.RustReader
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -100,7 +103,10 @@ class NativeLabTest {
                 }
                 val elapsed = SystemClock.elapsedRealtime() - start
                 val used = Process.getElapsedCpuTime() - cpu
-                Log.i("NativeLab", "sample=$index rust=$rust posted=100 read=${c.frames} wall=$elapsed cpu=$used errors=${c.errors}")
+                Log.i(
+                    "NativeLab",
+                    "sample=$index rust=$rust posted=100 read=${c.frames} wall=$elapsed cpu=$used errors=${c.errors}"
+                )
                 assertTrue(c.frames in 90L..100L)
                 assertTrue(c.recentFps() > 0)
                 assertTrue(c.lastWindowMs > 0)
@@ -137,7 +143,11 @@ class NativeLabTest {
                 } }
                 workers.forEach { it.join(5000); assertFalse(it.isAlive) }
                 Log.i("NativeLab", "multi rust=$rust read=${readers.map { it.frames }}")
-                readers.forEach { assertEquals(rust, it.usingRust); assertTrue(it.frames >= 65); assertEquals(0L, it.errors) }
+                readers.forEach {
+                    assertEquals(rust, it.usingRust)
+                    assertTrue(it.frames >= 65)
+                    assertEquals(0L, it.errors)
+                }
                 readers.first().stop()
                 readers.drop(1).forEach { val before = it.frames; post(it, 0); await { it.frames > before } }
             } finally { readers.forEach { it.stop() } }
@@ -178,44 +188,55 @@ class NativeLabTest {
         val before = fd.list()!!.size
         for (size in 1..3) {
             for (mode in listOf("shared", "dedicated", "native", "async")) {
-                val threads = mutableListOf<android.os.HandlerThread>()
-                val readers = mutableListOf<ImageReaderConsumer>()
-                try {
-                    repeat(size) {
-                        val worker = if (mode == "dedicated") {
-                            android.os.HandlerThread("LabDrain", Process.THREAD_PRIORITY_BACKGROUND).apply {
-                                start(); threads.add(this)
-                            }
-                        } else null
-                        val native = mode == "native" || mode == "async"
-                        val c = ImageReaderConsumer(360, 640, mode, native, worker?.let { android.os.Handler(it.looper) }, mode == "async")
-                        readers.add(c)
-                        assertEquals(native, c.usingRust)
-                        post(c, 0)
-                        await { c.frames == 1L }
-                    }
-                    val start = SystemClock.elapsedRealtime()
-                    val cpu = Process.getElapsedCpuTime()
-                    repeat(60) { frame ->
-                        readers.forEach { post(it, frame) }
-                        SystemClock.sleep((start + (frame + 1) * 1000L / 30 - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-                    }
-                    val used = Process.getElapsedCpuTime() - cpu
-                    val counts = readers.map { it.frames - 1 }
-                    Log.i("NativeLab", "workers=$mode size=$size cpu=$used read=$counts fences=${readers.sumOf { it.fences }}")
-                    assertTrue(counts.all { it in 55L..60L })
-                    readers.forEach { assertEquals(0L, it.errors) }
-                } finally {
-                    readers.forEach { it.stop() }
-                    threads.forEach { it.quitSafely(); it.join(2000); assertFalse(it.isAlive) }
-                }
-                await { RustReader.live() == 0 }
+                runWorkerMode(size, mode)
             }
         }
         SystemClock.sleep(300)
         val after = fd.list()!!.size
         Log.i("NativeLab", "workers fd=$before->$after")
         assertTrue(after <= before + 8)
+    }
+
+    private fun runWorkerMode(size: Int, mode: String) {
+        val threads = mutableListOf<android.os.HandlerThread>()
+        val readers = mutableListOf<ImageReaderConsumer>()
+        try {
+            repeat(size) {
+                val worker = if (mode == "dedicated") {
+                    android.os.HandlerThread("LabDrain", Process.THREAD_PRIORITY_BACKGROUND).apply {
+                        start(); threads.add(this)
+                    }
+                } else null
+                val native = mode == "native" || mode == "async"
+                val c = ImageReaderConsumer(
+                    360, 640, mode, native, worker?.let { android.os.Handler(it.looper) }, mode == "async"
+                )
+                readers.add(c)
+                assertEquals(native, c.usingRust)
+                post(c, 0)
+                await { c.frames == 1L }
+            }
+            val start = SystemClock.elapsedRealtime()
+            val cpu = Process.getElapsedCpuTime()
+            repeat(60) { frame ->
+                readers.forEach { post(it, frame) }
+                SystemClock.sleep(
+                    (start + (frame + 1) * 1000L / 30 - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+                )
+            }
+            val used = Process.getElapsedCpuTime() - cpu
+            val counts = readers.map { it.frames - 1 }
+            Log.i(
+                "NativeLab",
+                "workers=$mode size=$size cpu=$used read=$counts fences=${readers.sumOf { it.fences }}"
+            )
+            assertTrue(counts.all { it in 55L..60L })
+            readers.forEach { assertEquals(0L, it.errors) }
+        } finally {
+            readers.forEach { it.stop() }
+            threads.forEach { it.quitSafely(); it.join(2000); assertFalse(it.isAlive) }
+        }
+        await { RustReader.live() == 0 }
     }
 
     // Same producer, display and process. ABBA balances drift; allow each new surface to warm up.
@@ -255,6 +276,58 @@ class NativeLabTest {
 
     private fun runtimeStat(name: String) = android.os.Debug.getRuntimeStat(name).toLongOrNull() ?: 0L
 
+    private fun openPresentation(ctx: android.content.Context, display: android.view.Display): Presentation =
+        Presentation(ctx, display).apply {
+            setContentView(object : View(context) {
+                init { setWillNotDraw(false) }
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    canvas.drawColor(if (drawingTime % 2L == 0L) Color.BLUE else Color.RED)
+                    postInvalidateOnAnimation()
+                }
+            })
+            show()
+        }
+
+    private fun sampleDisplay(next: ImageReaderConsumer, i: Int, rust: Boolean, sampleMs: Long, async: Boolean) {
+        SystemClock.sleep(500)
+        val startFrames = next.frames
+        val start = SystemClock.elapsedRealtime()
+        val cpu = Process.getElapsedCpuTime()
+        next.takePacing()
+        val gc = runtimeStat("art.gc.gc-count")
+        val bytes = runtimeStat("art.gc.bytes-allocated")
+        var last = startFrames
+        var seenAt = start
+        var stall = 0L
+        while (SystemClock.elapsedRealtime() - start < sampleMs) {
+            SystemClock.sleep(4)
+            val now = next.frames
+            val at = SystemClock.elapsedRealtime()
+            stall = maxOf(stall, at - seenAt)
+            if (now > last) { last = now; seenAt = at }
+        }
+        val allocated = (runtimeStat("art.gc.bytes-allocated") - bytes) / 1024
+        val collections = runtimeStat("art.gc.gc-count") - gc
+        assertTrue("display stalled $stall ms: rust=$rust", stall < sampleMs / 5)
+        val used = Process.getElapsedCpuTime() - cpu
+        val wall = SystemClock.elapsedRealtime() - start
+        val pacing = next.takePacing()!!
+        assertTrue(kotlin.math.abs(pacing[0] - (last - startFrames)) <= 3)
+        assertEquals(0L, next.takePacing()!![0] / 5) // a report starts a new segment
+        Log.i(
+            "NativeLab",
+            "pacing=$i rust=$rust ${dev.grumb13.hinter.bubble.FrameStats.describe(pacing, null, pacing[2])}"
+        )
+        val pss = android.os.Debug.getPss()
+        Log.i(
+            "NativeLab",
+            "display=$i rust=$rust frames=${last-startFrames} wall=$wall cpu=$used pssKiB=$pss " +
+                "errors=${next.errors} async=$async fences=${next.fences} stallMs=$stall " +
+                "allocKiB=$allocated gc=$collections"
+        )
+        if (!async) assertEquals(0L, next.fences)
+    }
+
     private fun exerciseDisplay(rounds: Int, sampleMs: Long, rotate: Boolean = false, compareAsync: Boolean = false) {
         val ctx = inst.targetContext
         val dm = ctx.getSystemService(DisplayManager::class.java)
@@ -264,18 +337,7 @@ class NativeLabTest {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION)
         var dialog: Presentation? = null
         try {
-            inst.runOnMainSync {
-                dialog = Presentation(ctx, vd.display).apply {
-                    setContentView(object : View(context) {
-                        init { setWillNotDraw(false) }
-                        override fun onDraw(canvas: android.graphics.Canvas) {
-                            canvas.drawColor(if (drawingTime % 2L == 0L) Color.BLUE else Color.RED)
-                            postInvalidateOnAnimation()
-                        }
-                    })
-                    show()
-                }
-            }
+            inst.runOnMainSync { dialog = openPresentation(ctx, vd.display) }
             await { first.frames >= 3 }
             repeat(rounds) { i ->
                 val rust = compareAsync || rotate || if (sampleMs == 0L) i % 2 == 1 else i % 4 in 1..2
@@ -291,37 +353,7 @@ class NativeLabTest {
                 assertEquals(rust, next.usingRust)
                 await { next.frames >= 3 }
                 if (rotate) Log.i("NativeLab", "rotate=$i ${w}x$h fences=${next.fences}")
-                if (sampleMs > 0) {
-                    SystemClock.sleep(500)
-                    val startFrames = next.frames
-                    val start = SystemClock.elapsedRealtime()
-                    val cpu = Process.getElapsedCpuTime()
-                    next.takePacing()
-                    val gc = runtimeStat("art.gc.gc-count")
-                    val bytes = runtimeStat("art.gc.bytes-allocated")
-                    var last = startFrames
-                    var seenAt = start
-                    var stall = 0L
-                    while (SystemClock.elapsedRealtime() - start < sampleMs) {
-                        SystemClock.sleep(4)
-                        val now = next.frames
-                        val at = SystemClock.elapsedRealtime()
-                        stall = maxOf(stall, at - seenAt)
-                        if (now > last) { last = now; seenAt = at }
-                    }
-                    val allocated = (runtimeStat("art.gc.bytes-allocated") - bytes) / 1024
-                    val collections = runtimeStat("art.gc.gc-count") - gc
-                    assertTrue("display stalled $stall ms: rust=$rust", stall < sampleMs / 5)
-                    val used = Process.getElapsedCpuTime() - cpu
-                    val wall = SystemClock.elapsedRealtime() - start
-                    val pacing = next.takePacing()!!
-                    assertTrue(kotlin.math.abs(pacing[0] - (last - startFrames)) <= 3)
-                    assertEquals(0L, next.takePacing()!![0] / 5) // a report starts a new segment
-                    Log.i("NativeLab", "pacing=$i rust=$rust ${dev.grumb13.hinter.bubble.FrameStats.describe(pacing, null, pacing[2])}")
-                    val pss = android.os.Debug.getPss()
-                    Log.i("NativeLab", "display=$i rust=$rust frames=${last-startFrames} wall=$wall cpu=$used pssKiB=$pss errors=${next.errors} async=$async fences=${next.fences} stallMs=$stall allocKiB=$allocated gc=$collections")
-                    if (!async) assertEquals(0L, next.fences)
-                }
+                if (sampleMs > 0) sampleDisplay(next, i, rust, sampleMs, async)
                 assertEquals(0L, next.errors)
             }
         } finally {

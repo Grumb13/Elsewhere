@@ -52,7 +52,9 @@ internal object BubbleRow {
      * The place among [apps] whose slot is nearest to [centreY], the middle of the
      * dragged [key]; [current] wins a tie, so the row does not flicker on the line.
      */
-    fun slotFor(heights: Map<String, Int>, apps: List<String>, key: String, centreY: Float, gapPx: Int, current: Int): Int {
+    fun slotFor(
+        heights: Map<String, Int>, apps: List<String>, key: String, centreY: Float, gapPx: Int, current: Int
+    ): Int {
         fun distance(i: Int): Float {
             val top = tops(heights, order(moved(apps, key, i)), gapPx)[key] ?: return Float.MAX_VALUE
             return kotlin.math.abs(top + (heights[key] ?: 0) / 2f - centreY)

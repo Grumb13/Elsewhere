@@ -15,6 +15,8 @@ import androidx.lifecycle.Lifecycle
 import dev.grumb13.hinter.lib.CrashLog
 import dev.grumb13.hinter.services.BubbleSwitch
 
+private const val FINISH_DELAY_MS = 800L
+
 /** One window: the menu reflects the page committed by the activity. */
 class MainActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
@@ -97,7 +99,7 @@ class MainActivity : AppCompatActivity() {
             autostartFinish?.let { main.removeCallbacks(it) }
             val finish = Runnable { finishAffinity() }
             autostartFinish = finish
-            main.postDelayed(finish, 800)
+            main.postDelayed(finish, FINISH_DELAY_MS)
         }
     }
 

@@ -9,7 +9,9 @@ class StallWatchTest {
     private val v = StallWatch.Verdict.OK
 
     private fun lookEvery10s(w: StallWatch, fps: Double, from: Long, times: Int): List<StallWatch.Verdict> =
-        (0 until times).map { i -> w.look("g", fps, 10_000L, displayOn = true, drawsAlways = true, now = from + i * 10_000L) }
+        (0 until times).map { i ->
+            w.look("g", DrawSample(fps, 10_000L), displayOn = true, drawsAlways = true, now = from + i * 10_000L)
+        }
 
     @Test
     fun aGameUnder8FpsFor45sIsStuckOnce() {
@@ -24,7 +26,7 @@ class StallWatchTest {
     fun drawingAgainEndsIt() {
         val w = StallWatch()
         lookEvery10s(w, 0.5, 0L, 6)
-        assertEquals(StallWatch.Verdict.RECOVERED, w.look("g", 31.0, 10_000L, true, true, 70_000L))
+        assertEquals(StallWatch.Verdict.RECOVERED, w.look("g", DrawSample(31.0, 10_000L), true, true, 70_000L))
         assertFalse(w.isStalled("g"))
     }
 
@@ -33,20 +35,22 @@ class StallWatchTest {
         val w = StallWatch()
         lookEvery10s(w, 0.0, 0L, 4)
         // The display goes off (it sleeps): the low stretch starts over.
-        w.look("g", 0.0, 10_000L, displayOn = false, drawsAlways = true, now = 40_000L)
+        w.look("g", DrawSample(0.0, 10_000L), displayOn = false, drawsAlways = true, now = 40_000L)
         assertEquals(listOf(v, v, v, v, v), lookEvery10s(w, 0.0, 50_000L, 5))
     }
 
     @Test
     fun ordinaryAppsAreNotWatched() {
         val w = StallWatch()
-        repeat(20) { i -> assertEquals(v, w.look("app", 0.0, 10_000L, true, drawsAlways = false, now = i * 10_000L)) }
+        repeat(20) { i ->
+            assertEquals(v, w.look("app", DrawSample(0.0, 10_000L), true, drawsAlways = false, now = i * 10_000L))
+        }
     }
 
     @Test
     fun shortLooksAreIgnored() {
         val w = StallWatch()
-        repeat(100) { i -> assertEquals(v, w.look("g", 0.0, 300L, true, true, i * 1_000L)) }
+        repeat(100) { i -> assertEquals(v, w.look("g", DrawSample(0.0, 300L), true, true, i * 1_000L)) }
         assertEquals(0L, w.lowForMs("g", 100_000L))
     }
 
@@ -80,7 +84,8 @@ class StallWatchTest {
             4262 S 0 Thread-7
         """.trimIndent()
         assertEquals(
-            "4 threads (S 3, D 1); main com.habby.souls S (do_epoll_wait); UnityMain S (futex_wait_queue); UnityGfxDeviceW D (binder_wait_for_work)",
+            "4 threads (S 3, D 1); main com.habby.souls S (do_epoll_wait); UnityMain S (futex_wait_queue); " +
+                "UnityGfxDeviceW D (binder_wait_for_work)",
             StallProbe.threads(ps, 4242)
         )
         assertEquals("threads unavailable", StallProbe.threads(null, 1))

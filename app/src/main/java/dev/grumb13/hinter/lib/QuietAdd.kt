@@ -1,5 +1,7 @@
 package dev.grumb13.hinter.lib
 
+private const val TYPE_RECENTS = 3
+
 /**
  * Which running task may be brought into a bubble display the quiet way
  * (v1.4.8, ADD_R): Recents' startActivityFromRecents with no animation and no
@@ -32,25 +34,32 @@ object QuietAdd {
 
     fun pick(tasks: List<Task>, targetDisplay: Int): Pick {
         val elsewhere = tasks.filter { it.display != targetDisplay }
-        if (elsewhere.isEmpty()) return Pick(null, "not running elsewhere")
-        if (elsewhere.size > 1) return Pick(null, "${elsewhere.size} tasks elsewhere")
-        val t = elsewhere.single()
-        if (t.parent != null && t.parent > 0 && t.parent != t.id) {
-            return Pick(null, "task ${t.id} sits in root ${t.parent}")
+        return when {
+            elsewhere.isEmpty() -> Pick(null, "not running elsewhere")
+            elsewhere.size > 1 -> Pick(null, "${elsewhere.size} tasks elsewhere")
+            else -> {
+                val t = elsewhere.single()
+                if (t.parent != null && t.parent > 0 && t.parent != t.id) {
+                    Pick(null, "task ${t.id} sits in root ${t.parent}")
+                } else {
+                    val state = when (t.visible) {
+                        true -> "visible"
+                        false -> "hidden"
+                        null -> "visibility unknown"
+                    }
+                    Pick(t.id, "$state on display ${t.display}")
+                }
+            }
         }
-        val state = when (t.visible) {
-            true -> "visible"
-            false -> "hidden"
-            null -> "visibility unknown"
-        }
-        return Pick(t.id, "$state on display ${t.display}")
     }
 
     /**
      * Any running task, as getRunningTasks lists it. [type] = topActivityType
      * (1 standard, 2 home, 3 recents; null = unreadable); [parent] -1/null = own root.
      */
-    data class Other(val id: Int, val display: Int, val visible: Boolean?, val parent: Int?, val type: Int?, val pkg: String?)
+    data class Other(
+        val id: Int, val display: Int, val visible: Boolean?, val parent: Int?, val type: Int?, val pkg: String?
+    )
 
     /** The task to bring forward before the app leaves its display, or null with [why] nothing is done first. */
     data class Under(val taskId: Int?, val why: String)
@@ -78,26 +87,42 @@ object QuietAdd {
      */
     fun under(all: List<Other>, picked: Int, display: Int): Under {
         val onDisplay = all.filter { it.display == display }
-        val me = onDisplay.firstOrNull { it.id == picked } ?: return Under(null, "task $picked not on display $display")
-        when (me.visible) {
-            false -> return Under(null, "app not in front")
-            null -> return Under(null, "app visibility unknown")
-            true -> Unit
+        val me = onDisplay.firstOrNull { it.id == picked }
+        val problem = when {
+            me == null -> "task $picked not on display $display"
+            me.visible == false -> "app not in front"
+            me.visible == null -> "app visibility unknown"
+            else -> null
         }
+        if (problem != null) return Under(null, problem)
+        return underMe(onDisplay, picked, display)
+    }
+
+    private fun underMe(onDisplay: List<Other>, picked: Int, display: Int): Under {
         val others = onDisplay.filter { it.id != picked && it.parent != picked }
         val alsoVisible = others.count { it.visible == true }
-        if (alsoVisible > 0) return Under(null, "$alsoVisible other visible task(s) on display $display")
-        val next = others.firstOrNull { it.visible == false } ?: return Under(null, "nothing under it")
+        return if (alsoVisible > 0) {
+            Under(null, "$alsoVisible other visible task(s) on display $display")
+        } else {
+            val next = others.firstOrNull { it.visible == false }
+            if (next == null) Under(null, "nothing under it") else classifyUnder(next)
+        }
+    }
+
+    private fun classifyUnder(next: Other): Under {
         val name = next.pkg ?: "?"
-        when (next.type) {
-            1 -> Unit
-            2 -> return Under(null, "home under it ($name)")
-            3 -> return Under(null, "recents under it ($name)")
-            else -> return Under(null, "type ${next.type ?: "?"} under it ($name)")
+        val typeProblem = when (next.type) {
+            1 -> null
+            2 -> "home under it ($name)"
+            TYPE_RECENTS -> "recents under it ($name)"
+            else -> "type ${next.type ?: "?"} under it ($name)"
         }
-        if (next.parent != null && next.parent > 0 && next.parent != next.id) {
-            return Under(null, "task ${next.id} under it sits in root ${next.parent}")
+        if (typeProblem != null) return Under(null, typeProblem)
+        val parent = next.parent
+        return if (parent != null && parent > 0 && parent != next.id) {
+            Under(null, "task ${next.id} under it sits in root $parent")
+        } else {
+            Under(next.id, "$name (task ${next.id}) was under it")
         }
-        return Under(next.id, "$name (task ${next.id}) was under it")
     }
 }

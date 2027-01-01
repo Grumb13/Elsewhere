@@ -35,7 +35,8 @@ object BubbleWake {
      * bubble group keeps it true with the phone screen off.
      */
     fun phoneInUse(mainState: Int?, locked: Boolean): Boolean =
-        !locked && (mainState == Display.STATE_ON || mainState == Display.STATE_ON_SUSPEND || mainState == Display.STATE_VR)
+        !locked &&
+            (mainState == Display.STATE_ON || mainState == Display.STATE_ON_SUSPEND || mainState == Display.STATE_VR)
 
     /** What to do with a bubble display that Android turned off by itself. */
     enum class AutoWake { PHONE_IN_USE, ANTI_SLEEP, WAIT_FOR_UNLOCK }

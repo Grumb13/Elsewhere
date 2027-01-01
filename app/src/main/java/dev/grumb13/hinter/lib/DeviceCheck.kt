@@ -12,6 +12,10 @@ import rikka.shizuku.Shizuku
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private const val SHELL_UID = 2000
+private const val ERROR_CHARS = 60
+private const val PERCENT = 100f
+
 /**
  * 1.7.0: one log line per start that says what this phone offers Hinter, so a
  * log from a phone nobody here has tested answers the first questions by itself:
@@ -40,7 +44,7 @@ object DeviceCheck {
 
     /** The whole line, e.g. "Google Pixel 9, Android 17 (SDK 37), build …; Shizuku as shell …". */
     fun line(ctx: Context, shell: (String) -> String?): String {
-        val game = if (Build.VERSION.SDK_INT >= 33) {
+        val game = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             try {
                 shell("/system/bin/cmd game list-modes ${ctx.packageName}")
             } catch (_: Exception) {
@@ -50,7 +54,8 @@ object DeviceCheck {
             null
         }
         return listOf(
-            "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
+            "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), Android ${Build.VERSION.RELEASE} (SDK " +
+                "${Build.VERSION.SDK_INT})",
             "build ${Build.DISPLAY}, security patch ${Build.VERSION.SECURITY_PATCH}",
             shizukuUser(),
             "hidden methods: " + hiddenSummary(missingMethods(::hasMethod), HIDDEN_METHODS.size),
@@ -78,7 +83,7 @@ object DeviceCheck {
     fun shizukuName(uid: Int?, version: Int?): String = when (uid) {
         null -> "Shizuku not connected"
         0 -> "Shizuku as root"
-        2000 -> "Shizuku as shell (adb)"
+        SHELL_UID -> "Shizuku as shell (adb)"
         else -> "Shizuku as uid $uid"
     } + if (uid != null && version != null) " v$version" else ""
 
@@ -100,16 +105,21 @@ object DeviceCheck {
         false
     }
 
-    /** What `cmd game list-modes <Hinter>` says about Game Mode (Hinter itself is no game; any answer proves the command). */
+    /**
+     * What `cmd game list-modes <Hinter>` says about Game Mode (Hinter itself is no game; any answer proves the
+     * command).
+     */
     fun gameModeName(sdk: Int, answer: String?): String {
         val a = answer?.trim()
         return when {
-            sdk < 33 -> "needs Android 13"
+            sdk < Build.VERSION_CODES.TIRAMISU -> "needs Android 13"
             a == null -> "no answer"
             // 1.7.0: Hinter is no game, so the answer refuses it - with or without "Error:".
             a.contains("not of game type", ignoreCase = true) -> "available"
-            a.startsWith("Error") -> "refused (${a.take(60)})"
-            a.contains("Can't find service", ignoreCase = true) || a.contains("Unknown command", ignoreCase = true) -> "missing"
+            a.startsWith("Error") -> "refused (${a.take(ERROR_CHARS)})"
+            a.contains(
+                "Can't find service", ignoreCase = true
+            ) || a.contains("Unknown command", ignoreCase = true) -> "missing"
             else -> "available"
         }
     }
@@ -131,14 +141,20 @@ object DeviceCheck {
         null
     }
 
+    /** The screen's pixel size and dpi, with the stable dpi used for the display-size percentage. */
+    data class ScreenSize(val width: Int, val height: Int, val dpi: Int, val stableDpi: Int)
+
     /** "screen 1440x3120 @560 dpi (display size 100 %), text 1.00x, cutout yes, 60/120 Hz, bottom inset 63 px". */
     fun screenText(
-        width: Int, height: Int, dpi: Int, stableDpi: Int, fontScale: Float,
-        cutout: Boolean?, refreshRates: List<Float>, bottomInset: Int?
+        size: ScreenSize, fontScale: Float, cutout: Boolean?, refreshRates: List<Float>, bottomInset: Int?
     ): String {
-        val size = if (stableDpi > 0) "${(dpi * 100f / stableDpi).roundToInt()} %" else "unknown"
+        val sizeText = if (size.stableDpi > 0) {
+            "${(size.dpi * PERCENT / size.stableDpi).roundToInt()} %"
+        } else {
+            "unknown"
+        }
         val hz = refreshRates.map { it.roundToInt() }.distinct().sorted().joinToString("/").ifEmpty { "?" }
-        return "screen ${width}x$height @$dpi dpi (display size $size), " +
+        return "screen ${size.width}x${size.height} @${size.dpi} dpi (display size $sizeText), " +
             "text ${String.format(Locale.ROOT, "%.2f", fontScale)}x, " +
             "cutout ${when (cutout) { true -> "yes"; false -> "no"; null -> "unknown" }}, $hz Hz, " +
             "bottom inset ${bottomInset?.let { "$it px" } ?: "unknown"}"
@@ -164,8 +180,14 @@ object DeviceCheck {
         } catch (_: Exception) {
             emptyList()
         }
-        screenText(w, h, m.densityDpi, DisplayMetrics.DENSITY_DEVICE_STABLE, ctx.resources.configuration.fontScale, cutout, rates, bottom)
-    } catch (e: Exception) {
-        "screen unknown (${e.javaClass.simpleName})"
+        screenText(
+            ScreenSize(w, h, m.densityDpi, DisplayMetrics.DENSITY_DEVICE_STABLE),
+            ctx.resources.configuration.fontScale,
+            cutout,
+            rates,
+            bottom
+        )
+    } catch (expected: Exception) {
+        "screen unknown (${expected.javaClass.simpleName})"
     }
 }

@@ -54,6 +54,153 @@ import dev.grumb13.hinter.R
 import dev.grumb13.hinter.model.AppItem
 import kotlin.math.hypot
 
+private const val ROW_GAP_DP = 4
+private const val PANEL_SIDE_MARGIN_DP = 10
+private const val DOCK_BAR_HEIGHT_DP = 60
+private const val DOCK_PILL_GAP_DP = 10
+private const val DOCK_COL_WIDTH_DP = 48
+private const val DOCK_CLOSE_COL_WIDTH_DP = 50
+private const val DOCK_BAR_PAD_DP = 10
+private const val SIDEBAR_WIDTH_DP = 60
+private const val SIDEBAR_FLARE_DP = 18f
+private const val PLUS_ICON_SIZE_DP = 34
+private const val PLUS_TOUCH_SIZE_DP = 48
+private const val GEAR_VISUAL_SIZE_DP = 40
+private const val GEAR_TOUCH_SIZE_DP = 48
+private const val GEAR_GAP_DP = 8
+private const val PANEL_GAP_DP = 8
+private const val SNAP_MAGNET_RADIUS_DP = 88f
+private const val CARD_CORNER_RADIUS_DP = 28f
+private const val CARD_ELEVATION_DP = 10f
+private const val EDGE_TAB_CORNER_RADIUS_DP = 24f
+private const val ROW_VERTICAL_PAD_DP = 8
+private const val GEAR_ICON_PADDING_DP = 10
+private const val BRIDGE_ELEVATION_OFFSET_DP = 0.5f
+private const val CARD_SPOT_SHADOW_COLOR = 0x66000000
+private const val CARD_AMBIENT_SHADOW_COLOR = 0x33000000
+private const val DOCK_ELEVATION_DP = 8f
+private const val DOCK_FADE_EDGE_DP = 18
+private const val APP_MENU_SHIELD_ELEVATION_DP = 30f
+private const val APP_MENU_ELEVATION_DP = 31f
+private const val INSET_TOP_DEFAULT_DP = 32
+private const val INSET_BOTTOM_DEFAULT_DP = 24
+private const val DROP_HEIGHT_DP = 240
+private const val DOCK_DIVIDER_HEIGHT_DP = 26
+private const val DOCK_DIVIDER_MARGIN_DP = 4
+private const val AWAKE_COL_WIDTH_DP = 50
+private const val SCRIM_FADE_IN_MS = 220L
+private const val BAR_FADE_IN_MS = 160L
+private const val DOCK_CLOSE_FADE_MS = 80L
+private const val SCRIM_CLOSE_FADE_MS = 260L
+private const val COVER_CLOSE_FADE_MS = 200L
+private const val BAR_MODE_SCRIM_FADE_MS = 180L
+private const val BAR_MODE_COVER_FADE_MS = 160L
+private const val HIDE_IN_BAR_MS = 200L
+private const val HIDE_PANEL_MS = 140L
+private const val RESTORE_DOCK_MS = 120L
+private const val RESTORE_CARD_MS = 150L
+private const val APP_MENU_MAX_SCALE = 1.04f
+private const val APP_MENU_REVEAL_START = 0.75f
+private const val APP_MENU_REVEAL_RATE = 4f
+private const val APP_MENU_MARGIN_DP = 10
+private const val APP_MENU_MIN_WIDTH_DP = 200
+private const val APP_MENU_MIN_BAR_WIDTH_DP = 280
+private const val APP_MENU_MAX_BAR_WIDTH_DP = 340
+private const val APP_MENU_MIN_ANCHOR_WIDTH_DP = 288
+private const val APP_MENU_MIN_HEIGHT_DP = 160
+private const val APP_MENU_BAR_GAP_DP = 10
+private const val MUTED_LABEL_ALPHA = 0xD8
+private const val TILE_BADGE_TINT_FRACTION = 0.24f
+private const val PLUS_STROKE_WIDTH_DP = 1.5f
+private const val PLUS_DASH_WIDTH_DP = 4f
+private const val PLUS_DASH_GAP_DP = 3f
+private const val AWAKE_DISABLED_ALPHA = 0.4f
+private const val COVER_CONTENT_FADE_MS = 90L
+private const val CLOSE_TO_BAR_DOCK_FADE_MS = 80L
+private const val CLOSE_TO_BAR_SCRIM_FADE_MS = 220L
+private const val CLOSE_TO_BAR_COVER_LIFT_MS = 150L
+private const val BAR_REVEAL_MS = 150L
+private const val CLOSE_TO_BAR_FRAME_FADE_MS = 140L
+private const val CLOSE_TO_BAR_CARD_FADE_MS = 140L
+private const val LEAVE_BAR_SCRIM_FADE_MS = 220L
+private const val FLY_BAR_OVERSHOOT = 1.1f
+private const val GEAR_COLLAPSED_SCALE = 0.3f
+private const val FLY_GEAR_DELAY_MS = 120L
+private const val FLY_GEAR_OVERSHOOT = 1.6f
+private const val FLY_ROW_START_SHIFT_DP = 26f
+private const val FLY_ROW_START_SCALE = 0.4f
+private const val FLY_ROW_DELAY_MS = 40L
+private const val FLY_ROW_STAGGER_MS = 45L
+private const val FLY_ITEM_OVERSHOOT = 1.4f
+private const val RETRACT_ROW_MS = 200L
+private const val RETRACT_GEAR_MS = 140L
+private const val ZOOM_BAR_FADE_MS = 120L
+private const val ZOOM_CHROME_FADE_MS = 80L
+private const val ZOOM_SCRIM_FADE_MS = 300L
+private const val SETTLE_COVER_LIFT_MS = 300L
+private const val SETTLE_SCRIM_FADE_MS = 300L
+private const val SETTLE_BAR_FADE_MS = 200L
+private const val UNCOVER_FADE_MS = 200L
+private const val RESTORE_CHROME_FADE_MS = 150L
+private const val NEAR_CORNER_FRACTION = 0.14f
+private const val PILL_SHIFT_DP = 14f
+private const val ICON_LAUNCH_MS = 130L
+private const val ICON_ABSORB_MS = 155L
+private const val ICON_LAUNCH_SCALE_X = 0.86f
+private const val ICON_ABSORB_SCALE_X = 1.20f
+private const val ICON_LAUNCH_SCALE_Y = 1.14f
+private const val ICON_ABSORB_SCALE_Y = 0.88f
+private const val ICON_PULSE_SHIFT_DP = 3f
+private const val ICON_RETURN_MS = 210L
+private const val ICON_RETURN_OVERSHOOT = 1.8f
+private const val SETTLED_FRAME_FADE_MS = 100L
+private const val SETTLED_DOCK_FADE_MS = 120L
+private const val PLUS_SMALL_SCALE = 0.55f
+private const val PLUS_EXIT_MS = 140L
+private const val PLUS_REENTRY_SHIFT_DP = 10f
+private const val PLUS_REENTRY_OVERSHOOT = 1.4f
+private const val SHOWN_ALPHA_THRESHOLD = 0.99f
+private const val BAR_HIDDEN_ALPHA = 0.01f
+private const val DOCK_SLIDE_DP = 14f
+private const val DOCK_SHOW_MS = 220L
+private const val DOCK_HIDE_MS = 180L
+private const val BLACK_FRAME_LIMIT = 10
+private const val BLACK_FRAME_MAX_MS = 1200
+private const val CLOSE_OUT_FRAME_FADE_MS = 100L
+private const val SHOT_SCALE_FACTOR = 0.5f
+private const val IRIS_TIP_OFFSET_DP = 6f
+private const val IRIS_RADIUS_PAD_DP = 3f
+private const val CONTENT_SWITCH_START_SCALE = 0.97f
+private const val CONTENT_SWITCH_MS = 220L
+private const val CONTENT_SWITCH_SCALE_SPAN = 0.03f
+private const val FLASH_PEAK_ALPHA = 0.7f
+private const val FLASH_FADE_MS = 260L
+private const val DOCK_ACTION_CORNER_DP = 14f
+private const val BADGE_ICON_SIZE_DP = 17
+private const val DOCK_ICON_SIZE_DP = 21
+private const val BADGE_CIRCLE_SIZE_DP = 28
+private const val CORNER_BADGE_SIZE_DP = 13
+private const val CORNER_BADGE_MARGIN_END_DP = 5
+private const val DOCK_LABEL_SP = 10f
+private const val DOCK_ICON_ZONE_WIDTH_DP = 40
+private const val DOCK_ICON_ZONE_HEIGHT_DP = 30
+private const val DOCK_LABEL_TOP_MARGIN_DP = 3
+private const val SIDEBAR_TOP_PAD_DP = 4
+private const val SIDEBAR_BOTTOM_PAD_DP = 8
+private const val CARD_EDGE_MARGIN_DP = 8
+private const val CARD_MAX_WIDTH_DP = 600
+private const val PANEL_ROTATED_DEGREES = 90f
+private const val DOCK_DIVIDER_SPACE_DP = 9
+private const val DOCK_CLEAR_GAP_DP = 4
+private const val DOCK_MIN_COL_WIDTH_DP = 48
+private const val PLUS_GLYPH_SIZE_DP = 22
+private const val DRAG_MIRROR_ELEVATION_DP = 12f
+private const val DRAG_CHROME_FADE_MS = 120L
+private const val DROP_ICON_FADE_MS = 150L
+private const val DRAG_RESTORE_DOCK_MS = 120L
+private const val DRAG_RESTORE_CARD_MS = 150L
+private const val ROW_ITEM_ELEVATION_DP = 4f
+
 /** Lifecycle of one newly created display's launch, as reported by BubbleController. */
 internal enum class AppLaunchPhase { QUEUED, STARTED, PLACED, FINISHED }
 
@@ -100,20 +247,17 @@ internal class AppPlacementTracker {
 
     fun started(key: String, sessionId: Long, displayId: Int): Boolean {
         val gate = launches[key] ?: return false
-        if (!gate.matches(key, sessionId, displayId)) return false
-        return gate.started()
+        return gate.matches(key, sessionId, displayId) && gate.started()
     }
 
     fun placed(key: String, sessionId: Long, displayId: Int): Boolean {
         val gate = launches[key] ?: return false
-        if (!gate.matches(key, sessionId, displayId)) return false
-        return gate.placed()
+        return gate.matches(key, sessionId, displayId) && gate.placed()
     }
 
     fun finished(key: String, sessionId: Long, displayId: Int): Boolean {
         val gate = launches[key] ?: return false
-        if (!gate.matches(key, sessionId, displayId)) return false
-        return gate.finish()
+        return gate.matches(key, sessionId, displayId) && gate.finish()
     }
 
     fun isPending(key: String, sessionId: Long): Boolean =
@@ -338,30 +482,30 @@ class ExpandedWindow(
 
     // Row and bar are kept compact so the panel itself gets as much room as
     // possible (the panel is limited by the screen's height).
-    private val rowGap = ctx.dp(4)
-    private val side = ctx.dp(10)
+    private val rowGap = ctx.dp(ROW_GAP_DP)
+    private val side = ctx.dp(PANEL_SIDE_MARGIN_DP)
     // Concept B — Labeled Action Dock: sleek 60 dp capsule with uniform icon + 1-word label columns.
-    private val barH = ctx.dp(60)
-    private val pillGap = ctx.dp(10)
-    private val dockColW = ctx.dp(48)
-    private val dockCloseColW = ctx.dp(50)
+    private val barH = ctx.dp(DOCK_BAR_HEIGHT_DP)
+    private val pillGap = ctx.dp(DOCK_PILL_GAP_DP)
+    private val dockColW = ctx.dp(DOCK_COL_WIDTH_DP)
+    private val dockCloseColW = ctx.dp(DOCK_CLOSE_COL_WIDTH_DP)
     /** The bottom bar's standard side padding (each side); see [DockFit]. */
-    private val dockBarPad = ctx.dp(10)
+    private val dockBarPad = ctx.dp(DOCK_BAR_PAD_DP)
     private val dockDividers = ArrayList<View>()
     // Lab 8: the sidebar.
-    private val sideBarW = ctx.dp(60)
-    private val sideFlare = ctx.dpF(18f)
-    private val plusSize = ctx.dp(34)
-    private val plusTouchSize = ctx.dp(48)
-    private val gearVisualSize = ctx.dp(40)
-    private val gearSize = ctx.dp(48)
-    private val gearGap = ctx.dp(8)
+    private val sideBarW = ctx.dp(SIDEBAR_WIDTH_DP)
+    private val sideFlare = ctx.dpF(SIDEBAR_FLARE_DP)
+    private val plusSize = ctx.dp(PLUS_ICON_SIZE_DP)
+    private val plusTouchSize = ctx.dp(PLUS_TOUCH_SIZE_DP)
+    private val gearVisualSize = ctx.dp(GEAR_VISUAL_SIZE_DP)
+    private val gearSize = ctx.dp(GEAR_TOUCH_SIZE_DP)
+    private val gearGap = ctx.dp(GEAR_GAP_DP)
     // N1: 8 dp gap between sidebar and panel, bridged by BubbleFrameView's pointer.
-    private val panelGap = ctx.dp(8)
-    private val magnetRadius = ctx.dpF(88f)
+    private val panelGap = ctx.dp(PANEL_GAP_DP)
+    private val magnetRadius = ctx.dpF(SNAP_MAGNET_RADIUS_DP)
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-    private var cardRadius = ctx.dpF(28f)
-    private val cardElevation = ctx.dpF(10f)
+    private var cardRadius = ctx.dpF(CARD_CORNER_RADIUS_DP)
+    private val cardElevation = ctx.dpF(CARD_ELEVATION_DP)
 
     // Lab 9: the look (LookSettings/Palette), applied with applyLook.
     private var look = LookSettings()
@@ -388,17 +532,18 @@ class ExpandedWindow(
         // targetSdk is 33+ - a window that registers an OnBackInvokedCallback never sees
         // KEYCODE_BACK: the system routes Back into the callback instead. Both paths are
         // kept and cannot both fire for one press.
-        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-                // 1.6.7: Back closes an open app menu first.
-                if (isAppMenuOpen) {
-                    if (event.action == KeyEvent.ACTION_UP) hideAppMenu()
-                    return true
-                }
-                listener.onBackKey(event.action)
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) handleBackKey(event)
+            else super.dispatchKeyEvent(event)
+
+        private fun handleBackKey(event: KeyEvent): Boolean {
+            // 1.6.7: Back closes an open app menu first.
+            if (isAppMenuOpen) {
+                if (event.action == KeyEvent.ACTION_UP) hideAppMenu()
                 return true
             }
-            return super.dispatchKeyEvent(event)
+            listener.onBackKey(event.action)
+            return true
         }
 
         override fun onAttachedToWindow() {
@@ -466,8 +611,10 @@ class ExpandedWindow(
     // Lab 8: the bar in the screen edge; its black shape is the background.
     // On tight landscape / large-font screens the inner ScrollView caps height
     // so the settings button below always remains reachable.
-    private val barShape = EdgeTabDrawable(ContextCompat.getColor(ctx, R.color.sidebar_bar), sideFlare, ctx.dpF(24f))
-    private val rowPad = sideFlare.toInt() + ctx.dp(8)
+    private val barShape = EdgeTabDrawable(
+        ContextCompat.getColor(ctx, R.color.sidebar_bar), sideFlare, ctx.dpF(EDGE_TAB_CORNER_RADIUS_DP)
+    )
+    private val rowPad = sideFlare.toInt() + ctx.dp(ROW_VERTICAL_PAD_DP)
     private val rowList = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
@@ -511,7 +658,7 @@ class ExpandedWindow(
         setImageResource(R.drawable.ic_settings)
         setColorFilter(ContextCompat.getColor(ctx, R.color.sidebar_text))
         background = gearRipple
-        val p = (gearSize - gearVisualSize) / 2 + ctx.dp(10)
+        val p = (gearSize - gearVisualSize) / 2 + ctx.dp(GEAR_ICON_PADDING_DP)
         setPadding(p, p, p, p)
         isClickable = true
         isFocusable = true
@@ -530,7 +677,7 @@ class ExpandedWindow(
     // Organic liquid neck connecting the sidebar bubble icon to the card during Liquid Drop open/close.
     // Sits above the sidebar (0 dp) and just below the card (10 dp) so ends tuck cleanly behind the card.
     private val liquidBridge = LiquidBridgeView(ctx).apply {
-        elevation = cardElevation - ctx.dpF(0.5f)
+        elevation = cardElevation - ctx.dpF(BRIDGE_ELEVATION_OFFSET_DP)
         visibility = View.GONE
         applyPalette(palette)
     }
@@ -540,8 +687,8 @@ class ExpandedWindow(
         cardElevation = this@ExpandedWindow.cardElevation
         strokeWidth = 0
         // Lab 9: a softer, wider shadow.
-        outlineSpotShadowColor = 0x66000000
-        outlineAmbientShadowColor = 0x33000000
+        outlineSpotShadowColor = CARD_SPOT_SHADOW_COLOR
+        outlineAmbientShadowColor = CARD_AMBIENT_SHADOW_COLOR
     }
     // Taps on the card must not fall through to the scrim (no ripple on the card itself).
     private val column = LinearLayout(ctx).apply {
@@ -559,11 +706,11 @@ class ExpandedWindow(
     }
     private val manageBar = HorizontalScrollView(ctx).apply {
         background = pillBg
-        elevation = ctx.dpF(8f)
+        elevation = ctx.dpF(DOCK_ELEVATION_DP)
         setPadding(dockBarPad, 0, dockBarPad, 0)
         isHorizontalScrollBarEnabled = false
         isHorizontalFadingEdgeEnabled = true
-        setFadingEdgeLength(ctx.dp(18))
+        setFadingEdgeLength(ctx.dp(DOCK_FADE_EDGE_DP))
         overScrollMode = View.OVER_SCROLL_NEVER
         contentDescription = ctx.getString(R.string.bubble_manage_bar_desc)
         // A tap between the columns must not reach the scrim (close).
@@ -574,10 +721,12 @@ class ExpandedWindow(
         ))
     }
     private val fullScreenBtn = dockAction(
-        R.drawable.outline_open_in_full_24, R.string.dock_label_full, R.string.bubble_open_full_screen, TILE_TEXT
+        DockTile(R.drawable.outline_open_in_full_24, R.string.dock_label_full,
+            R.string.bubble_open_full_screen, TILE_TEXT)
     ) { listener.onFullScreenTap() }
     private val backgroundBtn = dockAction(
-        R.drawable.ic_to_background, R.string.dock_label_hide, R.string.bubble_full_screen_background, TILE_TEXT
+        DockTile(R.drawable.ic_to_background, R.string.dock_label_hide,
+            R.string.bubble_full_screen_background, TILE_TEXT)
     ) { listener.onBackgroundTap() }
     // 1.6.7: the dot on the App button while the shown app has own choices in its menu.
     private val appBadgeDot = GradientDrawable().apply {
@@ -591,12 +740,13 @@ class ExpandedWindow(
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val appBtn = dockAction(
-        R.drawable.ic_picker_tune, R.string.dock_label_app, R.string.bubble_app_menu, TILE_TEXT, cornerBadge = appBadge
+        DockTile(R.drawable.ic_picker_tune, R.string.dock_label_app, R.string.bubble_app_menu, TILE_TEXT),
+        cornerBadge = appBadge
     ) { listener.onAppMenuTap() }
     // 1.6.7: an app's own menu (declared before init, which adds them to the window).
     private val appMenuShield = View(ctx).apply {
         visibility = View.GONE
-        elevation = ctx.dpF(30f)
+        elevation = ctx.dpF(APP_MENU_SHIELD_ELEVATION_DP)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         // A tap outside closes the menu and goes no further (not to the game, not to the scrim).
         setOnTouchListener { _, e ->
@@ -609,11 +759,12 @@ class ExpandedWindow(
         override fun onPanelSize(pkg: String, size: PanelSize) = listener.onAppMenuPanelSize(pkg, size)
         override fun onReset(pkg: String) = listener.onAppMenuReset(pkg)
         override fun onScale(pkg: String, value: Int?) = listener.onAppMenuScale(pkg, value)
-        override fun onToggle(pkg: String, toggle: AppToggle, value: Boolean?) = listener.onAppMenuToggle(pkg, toggle, value)
+        override fun onToggle(pkg: String, toggle: AppToggle, value: Boolean?) =
+            listener.onAppMenuToggle(pkg, toggle, value)
         override fun onOrientation(pkg: String, landscape: Boolean) = listener.onAppMenuOrientation(pkg, landscape)
     }).apply {
         visibility = View.GONE
-        elevation = ctx.dpF(31f)
+        elevation = ctx.dpF(APP_MENU_ELEVATION_DP)
     }
     private var appMenuState: AppMenuState? = null
     /** null = the menu sits above the dock; else the sidebar app it belongs to. */
@@ -626,13 +777,13 @@ class ExpandedWindow(
         listener.onAwakeTap()
     }
     private val screenshotBtn = dockAction(
-        R.drawable.ic_screenshot, R.string.dock_label_shot, R.string.bubble_screenshot, TILE_TEXT
+        DockTile(R.drawable.ic_screenshot, R.string.dock_label_shot, R.string.bubble_screenshot, TILE_TEXT)
     ) { listener.onScreenshotTap() }
     private val closeBtn = dockAction(
-        R.drawable.ic_close, R.string.dock_label_close, R.string.bubble_close_app, TILE_CLOSE
+        DockTile(R.drawable.ic_close, R.string.dock_label_close, R.string.bubble_close_app, TILE_CLOSE)
     ) { listener.onCloseTap() }
     private val restartBtn = dockAction(
-        R.drawable.ic_restart, R.string.dock_label_restart, R.string.bubble_restart_app, TILE_STALLED
+        DockTile(R.drawable.ic_restart, R.string.dock_label_restart, R.string.bubble_restart_app, TILE_STALLED)
     ) { listener.onRestartTap() }.apply { visibility = View.GONE }
     // A short white flash over the panel when a screenshot is taken.
     private val flash = View(ctx).apply { setBackgroundColor(Color.WHITE) }
@@ -661,14 +812,23 @@ class ExpandedWindow(
 
     private var hasWindowInsets = false
     private var insetLeft = 0
-    private var insetTop = ctx.dp(32)
+    private var insetTop = ctx.dp(INSET_TOP_DEFAULT_DP)
     private var insetRight = 0
-    private var insetBottom = ctx.dp(24)
+    private var insetBottom = ctx.dp(INSET_BOTTOM_DEFAULT_DP)
 
     init {
-        root.addView(scrim, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        root.addView(cover, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        root.addView(drop, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(240), Gravity.BOTTOM))
+        root.addView(
+            scrim,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        root.addView(
+            cover,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        root.addView(
+            drop,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dp(DROP_HEIGHT_DP), Gravity.BOTTOM)
+        )
         // Concept B — Labeled Action Dock (1.6.7 order, Marco): [Restart*] [Full] [Hide] [Awake] [Shot] [App] | [Close]
         fun addDockColumn(view: View, widthPx: Int = dockColW) {
             manageItems.addView(view, LinearLayout.LayoutParams(widthPx, barH))
@@ -679,21 +839,24 @@ class ExpandedWindow(
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             dockDividers += div
-            manageItems.addView(div, LinearLayout.LayoutParams(ctx.dp(1), ctx.dp(26)).apply {
-                marginStart = ctx.dp(4)
-                marginEnd = ctx.dp(4)
+            manageItems.addView(div, LinearLayout.LayoutParams(ctx.dp(1), ctx.dp(DOCK_DIVIDER_HEIGHT_DP)).apply {
+                marginStart = ctx.dp(DOCK_DIVIDER_MARGIN_DP)
+                marginEnd = ctx.dp(DOCK_DIVIDER_MARGIN_DP)
             })
         }
         addDockColumn(restartBtn)
         addDockColumn(fullScreenBtn)
         addDockColumn(backgroundBtn)
-        addDockColumn(awakeSwitch, ctx.dp(50))
+        addDockColumn(awakeSwitch, ctx.dp(AWAKE_COL_WIDTH_DP))
         addDockColumn(screenshotBtn)
         addDockColumn(appBtn)
         addDockDivider()
         addDockColumn(closeBtn, dockCloseColW)
         column.addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        card.addView(column, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        card.addView(
+            column,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
         // Sidebar stays behind the card's elevation during Liquid Drop open/close so
         // the droplet flows directly out of and into the bubble icon, never behind the bar.
         root.addView(row, FrameLayout.LayoutParams(sideBarW, FrameLayout.LayoutParams.WRAP_CONTENT))
@@ -701,13 +864,23 @@ class ExpandedWindow(
         // N1: BubbleFrameView sits directly above the card (elevation = cardElevation + 1 dp).
         root.addView(card, FrameLayout.LayoutParams(0, 0))
         root.addView(bubbleFrame, FrameLayout.LayoutParams(0, 0))
-        root.addView(liquidBridge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(
+            liquidBridge,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
         root.addView(manageBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, barH))
         // 1.6.7: an app's own menu, over everything; the shield behind it closes it on a tap outside.
-        root.addView(appMenuShield, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        root.addView(appMenu, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(
+            appMenuShield,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        root.addView(
+            appMenu,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+        )
         val caretRelayout = View.OnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if (isShowing && selected != null && (l != ol || t != ot || r != or || b != ob)) {
+            val moved = rectHorizontalMoved(l, r, ol, or) || rectVerticalMoved(t, b, ot, ob)
+            if (isShowing && selected != null && moved) {
                 placeCaret()
             }
         }
@@ -749,6 +922,10 @@ class ExpandedWindow(
      */
     fun show(from: Box? = null, barOnly: Boolean = false): Boolean {
         if (isShowing) return true
+        return openWindow(from, barOnly)
+    }
+
+    private fun openWindow(from: Box?, barOnly: Boolean): Boolean {
         stopTransitions()
         root.animate().cancel()
         root.alpha = 1f
@@ -786,21 +963,30 @@ class ExpandedWindow(
         if (lastError != null) return false
         ViewCompat.requestApplyInsets(root)
         if (barOnly) {
-            // Lab 8: only the bar - it grows out of the edge and the apps fly in.
-            val r = Runnable {
-                showPost = null
-                if (!isShowing || hiding) return@Runnable
-                root.requestFocus()
-                layoutAll()
-                flyInBar()
-            }
-            showPost = r
-            root.post(r)
-            return true
+            showBarOnly()
+        } else {
+            fade(scrim, 1f, SCRIM_FADE_IN_MS)
+            fadeBar(1f, BAR_FADE_IN_MS, delay = 60)
+            whenCardLaidOut { box -> openFrom(box, from?.let { toRoot(it) }) }
+            postShowLayout()
         }
-        fade(scrim, 1f, 220)
-        fadeBar(1f, 160, delay = 60)
-        whenCardLaidOut { box -> openFrom(box, from?.let { toRoot(it) }) }
+        return true
+    }
+
+    private fun showBarOnly() {
+        // Lab 8: only the bar - it grows out of the edge and the apps fly in.
+        val r = Runnable {
+            showPost = null
+            if (!isShowing || hiding) return@Runnable
+            root.requestFocus()
+            layoutAll()
+            flyInBar()
+        }
+        showPost = r
+        root.post(r)
+    }
+
+    private fun postShowLayout() {
         val r = Runnable {
             showPost = null
             if (!isShowing || hiding) return@Runnable
@@ -809,7 +995,6 @@ class ExpandedWindow(
         }
         showPost = r
         root.post(r)
-        return true
     }
 
     /**
@@ -867,39 +1052,53 @@ class ExpandedWindow(
         }
         val box = laidOutCard()
         val target = to?.let { toRoot(it) }
-        if (!inBar && box != null && target != null && card.alpha > 0f) {
-            val base = card.alpha
-            bubbleFrame.setShowTip(false)
-            fade(manageBar, 0f, 80); retractBar()
-            fade(scrim, 0f, 260); fade(cover, 0f, 200)
-            runLiquid("close", LIQUID_CLOSE_MS, onFrame = { p ->
-                val f = CardMorph.liquidClose(box, target, p, cardRadius)
-                applyCard(f.transform)
-                round(f.visualRadius)
-                val a = base * f.shellAlpha
-                card.alpha = a
-                bubbleFrame.alpha = a
-                content.alpha = f.contentAlpha
-                liquidBridge.update(target, f.box, alignRight, f.bridgeStrength * base, f.visualRadius)
-                if (p >= LAND_AT) land()
-            }, onDone = {
-                liquidBridge.clear()
-                content.alpha = 1f
-                finish()
-            })
-        } else {
-            if (inBar) {
-                retractBar()
-                fade(scrim, 0f, 180)
-                fade(cover, 0f, 160)
-            }
-            root.animate().alpha(0f).setDuration(look.anim.durationMillis(if (inBar) 200L else 140L))
-                .setStartDelay(look.anim.delayMillis(0L)).withEndAction { finish() }.start()
-        }
+        runHideAnimation(box, target, { land() }, { finish() })
         pendingFinish = { finish() }
         val timeout = Runnable { finish() }
         hideTimeout = timeout
         root.postDelayed(timeout, HIDE_MAX_MS)
+    }
+
+    private fun runHideAnimation(box: Box?, target: Box?, land: () -> Unit, finish: () -> Unit) {
+        if (!inBar) {
+            if (box != null && target != null && card.alpha > 0f) {
+                hideIntoBubble(box, target, land, finish)
+                return
+            }
+        }
+        hideWithFade(finish)
+    }
+
+    private fun hideIntoBubble(box: Box, target: Box, land: () -> Unit, finish: () -> Unit) {
+        val base = card.alpha
+        bubbleFrame.setShowTip(false)
+        fade(manageBar, 0f, DOCK_CLOSE_FADE_MS); retractBar()
+        fade(scrim, 0f, SCRIM_CLOSE_FADE_MS); fade(cover, 0f, COVER_CLOSE_FADE_MS)
+        runLiquid("close", LIQUID_CLOSE_MS, onFrame = { p ->
+            val f = CardMorph.liquidClose(box, target, p, cardRadius)
+            applyCard(f.transform)
+            round(f.visualRadius)
+            val a = base * f.shellAlpha
+            card.alpha = a
+            bubbleFrame.alpha = a
+            content.alpha = f.contentAlpha
+            liquidBridge.update(target, f.box, alignRight, f.bridgeStrength * base, f.visualRadius)
+            if (p >= LAND_AT) land()
+        }, onDone = {
+            liquidBridge.clear()
+            content.alpha = 1f
+            finish()
+        })
+    }
+
+    private fun hideWithFade(finish: () -> Unit) {
+        if (inBar) {
+            retractBar()
+            fade(scrim, 0f, BAR_MODE_SCRIM_FADE_MS)
+            fade(cover, 0f, BAR_MODE_COVER_FADE_MS)
+        }
+        root.animate().alpha(0f).setDuration(look.anim.durationMillis(if (inBar) HIDE_IN_BAR_MS else HIDE_PANEL_MS))
+            .setStartDelay(look.anim.delayMillis(0L)).withEndAction { finish() }.start()
     }
 
     /**
@@ -934,10 +1133,10 @@ class ExpandedWindow(
      */
     fun restoreAfterRowDrop(barOnly: Boolean = false) {
         if (!isShowing || hiding || inBar) return
-        manageBar.animate().alpha(1f).setDuration(look.anim.durationMillis(120L)).start()
+        manageBar.animate().alpha(1f).setDuration(look.anim.durationMillis(RESTORE_DOCK_MS)).start()
         if (barOnly) return
-        card.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
-        bubbleFrame.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
+        card.animate().alpha(1f).setDuration(look.anim.durationMillis(RESTORE_CARD_MS)).start()
+        bubbleFrame.animate().alpha(1f).setDuration(look.anim.durationMillis(RESTORE_CARD_MS)).start()
     }
 
     // ---- 1.6.7: an app's own menu --------------------------------------------
@@ -1000,9 +1199,13 @@ class ExpandedWindow(
         if (animationsDisabled() || hiding || !isShowing) {
             cancelAppMenuAnim()
             finishAppMenuClose()
-            return true
+        } else if (!appMenu.closing) {
+            startAppMenuClose()
         }
-        if (appMenu.closing) return true
+        return true
+    }
+
+    private fun startAppMenuClose() {
         cancelAppMenuAnim()
         appMenu.closing = true
         // Keep the shield up while it shrinks back into its button, so a tap during the
@@ -1022,7 +1225,6 @@ class ExpandedWindow(
             start()
         }
         appMenuAnim = anim
-        return true
     }
 
     private fun cancelAppMenuAnim() {
@@ -1042,10 +1244,10 @@ class ExpandedWindow(
 
     /** 0 = hidden/shrunk at the button, 1 = full size; the spring may pass 1 slightly. */
     private fun applyAppMenuScale(t: Float) {
-        val v = t.coerceIn(0f, 1.04f)
+        val v = t.coerceIn(0f, APP_MENU_MAX_SCALE)
         appMenu.alpha = (v * 2f).coerceAtMost(1f)
         // Text only appears once the surface has nearly reached its natural shape.
-        appMenu.revealContent(((v - 0.75f) * 4f).coerceIn(0f, 1f))
+        appMenu.revealContent(((v - APP_MENU_REVEAL_START) * APP_MENU_REVEAL_RATE).coerceIn(0f, 1f))
         appMenu.scaleX = APP_MENU_SCALE_X + (1f - APP_MENU_SCALE_X) * v
         appMenu.scaleY = APP_MENU_SCALE_Y + (1f - APP_MENU_SCALE_Y) * v
     }
@@ -1074,15 +1276,22 @@ class ExpandedWindow(
         val rootW = root.width
         val rootH = root.height
         if (rootW <= 0 || rootH <= 0 || !isAppMenuOpen) return
-        val margin = ctx.dp(10)
+        val margin = ctx.dp(APP_MENU_MARGIN_DP)
         val anchor = appMenuAnchor?.let { rowItems[it] }
-        val maxW = (rootW - 2 * margin).coerceAtLeast(ctx.dp(200))
+        val maxW = (rootW - 2 * margin).coerceAtLeast(ctx.dp(APP_MENU_MIN_WIDTH_DP))
         // 1.7.0 (U6): 2 margins (was 3) so the five value pills in a split row reach 48 dp
         // on a 360 dp phone (280 dp menu -> 256 dp content -> 48 dp each).
-        val w = if (anchor == null) manageBar.width.coerceIn(ctx.dp(280), ctx.dp(340)).coerceAtMost(maxW)
-        else minOf(ctx.dp(288), (rootW - sideBarW - 2 * margin).coerceAtLeast(ctx.dp(200)))
+        val w = if (anchor == null) {
+            manageBar.width.coerceIn(ctx.dp(APP_MENU_MIN_BAR_WIDTH_DP), ctx.dp(APP_MENU_MAX_BAR_WIDTH_DP))
+                .coerceAtMost(maxW)
+        } else {
+            minOf(
+                ctx.dp(APP_MENU_MIN_ANCHOR_WIDTH_DP),
+                (rootW - sideBarW - 2 * margin).coerceAtLeast(ctx.dp(APP_MENU_MIN_WIDTH_DP))
+            )
+        }
         // 1.7.0: never taller than the screen between the bars; the rows scroll inside.
-        val maxH = (rootH - insetTop - insetBottom - 2 * margin).coerceAtLeast(ctx.dp(160))
+        val maxH = (rootH - insetTop - insetBottom - 2 * margin).coerceAtLeast(ctx.dp(APP_MENU_MIN_HEIGHT_DP))
         appMenu.measure(
             View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
@@ -1095,7 +1304,7 @@ class ExpandedWindow(
         if (anchor == null) {
             val bar = posInRoot(manageBar)
             left = bar[0] + (manageBar.width - w) / 2
-            top = bar[1] - h - ctx.dp(10)
+            top = bar[1] - h - ctx.dp(APP_MENU_BAR_GAP_DP)
             // 1.7.0 (user, 19/12): the menu grows out of the App button, not the bar's centre.
             val b = posInRoot(appBtn)
             originX = if (appBtn.width > 0) b[0] + appBtn.width / 2f else bar[0] + manageBar.width / 2f
@@ -1148,34 +1357,44 @@ class ExpandedWindow(
         dockDividers.forEach { it.setBackgroundColor(p.line) }
         appBadgeDot.setColor(p.capped)
         appBadgeDot.setStroke(ctx.dp(1), p.dock)
-        val mutedLabel = withAlpha(p.text, 0xD8)
-        dockActions.forEach { a ->
-            a.ripple.setColor(ColorStateList.valueOf(p.ripple))
-            a.badgeBg?.setColor(
-                when (a.kind) {
-                    TILE_CLOSE -> blend(p.dock, p.close, 0.24f)
-                    TILE_STALLED -> blend(p.dock, p.stalled, 0.24f)
-                    else -> p.tile
-                }
-            )
-            a.icon.setColorFilter(
-                when (a.kind) {
-                    TILE_CLOSE -> p.close
-                    TILE_STALLED -> p.stalled
-                    else -> p.text
-                }
-            )
-            a.label.setTextColor(
-                when (a.kind) {
-                    TILE_STALLED -> p.stalled
-                    else -> mutedLabel
-                }
-            )
-        }
+        val mutedLabel = withAlpha(p.text, MUTED_LABEL_ALPHA)
+        dockActions.forEach { a -> applyDockActionLook(a, mutedLabel, p) }
         awakeSwitch.applyLook(s, p)
         scrim.setBackgroundColor(p.scrim)
         picker.applyLook(s, p)
         drop.applyLook(s, p)
+        applyRowItemLook(s, p)
+        if (iconsChanged) setRings(lastRings)
+        if (isShowing) {
+            layoutAll()
+        }
+    }
+
+    private fun applyDockActionLook(a: DockAction, mutedLabel: Int, p: Palette) {
+        a.ripple.setColor(ColorStateList.valueOf(p.ripple))
+        a.badgeBg?.setColor(
+            when (a.kind) {
+                TILE_CLOSE -> blend(p.dock, p.close, TILE_BADGE_TINT_FRACTION)
+                TILE_STALLED -> blend(p.dock, p.stalled, TILE_BADGE_TINT_FRACTION)
+                else -> p.tile
+            }
+        )
+        a.icon.setColorFilter(
+            when (a.kind) {
+                TILE_CLOSE -> p.close
+                TILE_STALLED -> p.stalled
+                else -> p.text
+            }
+        )
+        a.label.setTextColor(
+            when (a.kind) {
+                TILE_STALLED -> p.stalled
+                else -> mutedLabel
+            }
+        )
+    }
+
+    private fun applyRowItemLook(s: LookSettings, p: Palette) {
         rowItems.forEach { (key, v) ->
             if (v is SidebarAppView) {
                 v.applyLook(s, p)
@@ -1187,10 +1406,6 @@ class ExpandedWindow(
                 stylePlus(v)
             }
         }
-        if (iconsChanged) setRings(lastRings)
-        if (isShowing) {
-            layoutAll()
-        }
     }
 
     private fun stylePlus(v: View) {
@@ -1200,7 +1415,10 @@ class ExpandedWindow(
         bg?.apply {
             setColor(palette.tile)
             // The dashed rim of bg_plus_bubble has to follow the theme too.
-            setStroke(ctx.dpF(1.5f).toInt(), palette.accent, ctx.dpF(4f), ctx.dpF(3f))
+            setStroke(
+                ctx.dpF(PLUS_STROKE_WIDTH_DP).toInt(), palette.accent,
+                ctx.dpF(PLUS_DASH_WIDTH_DP), ctx.dpF(PLUS_DASH_GAP_DP)
+            )
         }
         ((v as? FrameLayout)?.getChildAt(0) as? ImageView)?.setColorFilter(palette.text)
     }
@@ -1222,15 +1440,18 @@ class ExpandedWindow(
         var changed = false
         rowItems.forEach { (key, v) ->
             if (v is SidebarAppView) {
-                v.setRing(rings[key])
-                val height = v.heightPx()
-                if (v.layoutParams.height != height) {
-                    v.layoutParams = v.layoutParams.apply { this.height = height }
-                    changed = true
-                }
+                if (updateRingHeight(v, rings[key])) changed = true
             }
         }
         if (changed) row.post { placeCaret() }
+    }
+
+    private fun updateRingHeight(v: SidebarAppView, ring: RingState?): Boolean {
+        v.setRing(ring)
+        val height = v.heightPx()
+        if (v.layoutParams.height == height) return false
+        v.layoutParams = v.layoutParams.apply { this.height = height }
+        return true
     }
 
     /** The anti-sleep switch of the shown app; [animate] = the knob slides (a tap or its undo). */
@@ -1240,7 +1461,7 @@ class ExpandedWindow(
 
     /** 1.6.9: grey moon where anti-sleep cannot work (the phone's power group); a tap still explains why. */
     fun setAwakeAvailable(available: Boolean) {
-        awakeSwitch.alpha = if (available) 1f else 0.4f
+        awakeSwitch.alpha = if (available) 1f else AWAKE_DISABLED_ALPHA
     }
 
     /** Freezes panel frame-stats timing when the display is parked ahead of a close animation. */
@@ -1255,8 +1476,10 @@ class ExpandedWindow(
             alpha = 0f
             isClickable = true
         }
-        content.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        v.animate().alpha(1f).setDuration(look.anim.durationMillis(90L)).start()
+        content.addView(
+            v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        v.animate().alpha(1f).setDuration(look.anim.durationMillis(COVER_CONTENT_FADE_MS)).start()
     }
 
     /**
@@ -1288,67 +1511,82 @@ class ExpandedWindow(
         tipAnim?.cancel()
         tipAnim = null
         tipTargetY = Float.NaN
-        fade(manageBar, 0f, 80); fade(scrim, 0f, 220)
-        liftCover(150, 0)
-        if (row.alpha < 1f) fadeBar(1f, 150)
+        fade(manageBar, 0f, CLOSE_TO_BAR_DOCK_FADE_MS); fade(scrim, 0f, CLOSE_TO_BAR_SCRIM_FADE_MS)
+        liftCover(CLOSE_TO_BAR_COVER_LIFT_MS, 0)
+        if (row.alpha < 1f) fadeBar(1f, BAR_REVEAL_MS)
         val box = laidOutCard()
         val target = key?.let { rowItems[it] }?.takeIf { it.width > 0 }?.let { itemBox(it) }
-        var finished = false
-        val finish = {
-            if (!finished && inBar) {
-                finished = true
-                cancelCloseToBarTimeout()
-                cancelMorph()
-                closingOut = false
-                card.animate().cancel()
-                bubbleFrame.animate().cancel()
-                resetCard()
-                card.alpha = 0f
-                bubbleFrame.alpha = 0f
-                card.visibility = View.INVISIBLE
-                bubbleFrame.visibility = View.INVISIBLE
-                manageBar.visibility = View.INVISIBLE
-                content.removeAllViews()
-                panel.clear()
-                contentSpec = null
-                layoutAll()
-                setRings(lastRings)
-            }
-        }
+        val finish = CloseToBarFinish()
         if (box != null && target != null && card.alpha > 0f) {
-            closingOut = true
-            val base = card.alpha
-            bubbleFrame.setShowTip(false)
-            var absorbed = false
-            runLiquid("close to bar", LIQUID_CLOSE_MS, onFrame = { p ->
-                val f = CardMorph.liquidClose(box, target, p, cardRadius)
-                applyCard(f.transform)
-                round(f.visualRadius)
-                val a = base * f.shellAlpha
-                card.alpha = a
-                bubbleFrame.alpha = a
-                content.alpha = f.contentAlpha
-                liquidBridge.update(target, f.box, alignRight, f.bridgeStrength * base, f.visualRadius)
-                if (p >= 0.84f && !absorbed) {
-                    absorbed = true
-                    animateIconLiquid(key, launch = false)
-                }
-            }, onDone = {
-                liquidBridge.clear()
-                content.alpha = 1f
-                finish()
-            })
-            // The card is gone even if the animation never ends.
-            cancelCloseToBarTimeout()
-            val timeout = Runnable { if (inBar) finish() }
-            closeToBarTimeout = timeout
-            root.postDelayed(timeout, HIDE_MAX_MS)
+            startCloseToBarMorph(key, box, target, finish)
         } else {
+            startCloseToBarFade(finish)
+        }
+    }
+
+    /** Ends a [closeToBar] run once, resetting the panel to bar mode. */
+    private inner class CloseToBarFinish {
+        private var finished = false
+
+        fun finish() {
+            if (finished || !inBar) return
+            finished = true
+            cancelCloseToBarTimeout()
+            cancelMorph()
+            closingOut = false
             card.animate().cancel()
             bubbleFrame.animate().cancel()
-            fade(bubbleFrame, 0f, 140)
-            card.animate().alpha(0f).setDuration(look.anim.durationMillis(140L)).setStartDelay(look.anim.delayMillis(0L)).withEndAction { finish() }.start()
+            resetCard()
+            card.alpha = 0f
+            bubbleFrame.alpha = 0f
+            card.visibility = View.INVISIBLE
+            bubbleFrame.visibility = View.INVISIBLE
+            manageBar.visibility = View.INVISIBLE
+            content.removeAllViews()
+            panel.clear()
+            contentSpec = null
+            layoutAll()
+            setRings(lastRings)
         }
+    }
+
+    private fun startCloseToBarMorph(key: String?, box: Box, target: Box, finish: CloseToBarFinish) {
+        closingOut = true
+        val base = card.alpha
+        bubbleFrame.setShowTip(false)
+        var absorbed = false
+        runLiquid("close to bar", LIQUID_CLOSE_MS, onFrame = { p ->
+            val f = CardMorph.liquidClose(box, target, p, cardRadius)
+            applyCard(f.transform)
+            round(f.visualRadius)
+            val a = base * f.shellAlpha
+            card.alpha = a
+            bubbleFrame.alpha = a
+            content.alpha = f.contentAlpha
+            liquidBridge.update(target, f.box, alignRight, f.bridgeStrength * base, f.visualRadius)
+            if (p >= 0.84f && !absorbed) {
+                absorbed = true
+                animateIconLiquid(key, launch = false)
+            }
+        }, onDone = {
+            liquidBridge.clear()
+            content.alpha = 1f
+            finish.finish()
+        })
+        // The card is gone even if the animation never ends.
+        cancelCloseToBarTimeout()
+        val timeout = Runnable { if (inBar) finish.finish() }
+        closeToBarTimeout = timeout
+        root.postDelayed(timeout, HIDE_MAX_MS)
+    }
+
+    private fun startCloseToBarFade(finish: CloseToBarFinish) {
+        card.animate().cancel()
+        bubbleFrame.animate().cancel()
+        fade(bubbleFrame, 0f, CLOSE_TO_BAR_FRAME_FADE_MS)
+        card.animate().alpha(0f).setDuration(
+            look.anim.durationMillis(CLOSE_TO_BAR_CARD_FADE_MS)
+        ).setStartDelay(look.anim.delayMillis(0L)).withEndAction { finish.finish() }.start()
     }
 
     /** From bar mode to the panel: the scrim comes; the caller opens the card. True when it was in bar mode. */
@@ -1363,7 +1601,7 @@ class ExpandedWindow(
         card.alpha = 0f; bubbleFrame.alpha = 0f; manageBar.alpha = 0f
         card.visibility = View.VISIBLE
         bubbleFrame.visibility = View.VISIBLE
-        fade(scrim, 1f, 220)
+        fade(scrim, 1f, LEAVE_BAR_SCRIM_FADE_MS)
         return true
     }
 
@@ -1376,21 +1614,24 @@ class ExpandedWindow(
         row.animate().translationX(0f).alpha(1f)
             .setStartDelay(look.anim.delayMillis(0L))
             .setDuration(look.anim.durationMillis(BAR_IN_MS))
-            .setInterpolator(OvershootInterpolator(1.1f)).start()
+            .setInterpolator(OvershootInterpolator(FLY_BAR_OVERSHOOT)).start()
         gear.animate().cancel()
-        gear.alpha = 0f; gear.scaleX = 0.3f; gear.scaleY = 0.3f
+        gear.alpha = 0f; gear.scaleX = GEAR_COLLAPSED_SCALE; gear.scaleY = GEAR_COLLAPSED_SCALE
         gear.animate().alpha(1f).scaleX(1f).scaleY(1f)
-            .setStartDelay(look.anim.delayMillis(120L))
+            .setStartDelay(look.anim.delayMillis(FLY_GEAR_DELAY_MS))
             .setDuration(look.anim.durationMillis(BAR_IN_MS))
-            .setInterpolator(OvershootInterpolator(1.6f)).start()
+            .setInterpolator(OvershootInterpolator(FLY_GEAR_OVERSHOOT)).start()
         for (i in 0 until rowList.childCount) {
             val v = rowList.getChildAt(i)
             v.animate().cancel()
-            v.alpha = 0f; v.translationX = dir * ctx.dpF(26f); v.scaleX = 0.4f; v.scaleY = 0.4f
+            v.alpha = 0f
+            v.translationX = dir * ctx.dpF(FLY_ROW_START_SHIFT_DP)
+            v.scaleX = FLY_ROW_START_SCALE
+            v.scaleY = FLY_ROW_START_SCALE
             v.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f)
-                .setStartDelay(look.anim.delayMillis(40L + i * 45L))
+                .setStartDelay(look.anim.delayMillis(FLY_ROW_DELAY_MS + i * FLY_ROW_STAGGER_MS))
                 .setDuration(look.anim.durationMillis(BAR_IN_MS))
-                .setInterpolator(OvershootInterpolator(1.4f)).start()
+                .setInterpolator(OvershootInterpolator(FLY_ITEM_OVERSHOOT)).start()
         }
     }
 
@@ -1401,11 +1642,11 @@ class ExpandedWindow(
         gear.animate().cancel()
         row.animate().translationX(dir * sideBarW).alpha(0f)
             .setStartDelay(look.anim.delayMillis(0L))
-            .setDuration(look.anim.durationMillis(200L))
+            .setDuration(look.anim.durationMillis(RETRACT_ROW_MS))
             .setInterpolator(EXIT).start()
-        gear.animate().scaleX(0.3f).scaleY(0.3f).alpha(0f)
+        gear.animate().scaleX(GEAR_COLLAPSED_SCALE).scaleY(GEAR_COLLAPSED_SCALE).alpha(0f)
             .setStartDelay(look.anim.delayMillis(0L))
-            .setDuration(look.anim.durationMillis(140L))
+            .setDuration(look.anim.durationMillis(RETRACT_GEAR_MS))
             .setInterpolator(EXIT).start()
     }
 
@@ -1447,7 +1688,7 @@ class ExpandedWindow(
         card.alpha = 0f; manageBar.alpha = 0f; bubbleFrame.alpha = 0f
         // Lab6: the card opens out of the row - back if [fadeForAdd] took it
         // (the app was in front but could not zoom, e.g. a landscape app).
-        if (row.alpha < 1f) fadeBar(1f, 150)
+        if (row.alpha < 1f) fadeBar(1f, BAR_REVEAL_MS)
         // Lab 3: the card stays hidden until the app itself is in it (the
         // display shows its wallpaper first); a cover, if any, goes then too.
         cancelCoverTimers()
@@ -1471,8 +1712,16 @@ class ExpandedWindow(
      * shape (a landscape app) or the card is not laid out.
      */
     fun zoomToFull(onFull: () -> Unit): Boolean {
-        if (!isShowing || hiding || zooming) return false
-        val box = laidOutCard() ?: return false
+        val box = zoomBox() ?: return false
+        return startZoomToFull(box, onFull)
+    }
+
+    private fun zoomBox(): Box? {
+        if (!isShowing || hiding || zooming) return null
+        return laidOutCard()
+    }
+
+    private fun startZoomToFull(box: Box, onFull: () -> Unit): Boolean {
         val full = fullScreenCard(box) ?: return false
         val from = currentCard()
         stopTransitions()
@@ -1481,12 +1730,14 @@ class ExpandedWindow(
         setFocusable(false)
         picker.dismissMenu()
         picker.hideKeyboard()
-        fadeBar(0f, 120); fade(bubbleFrame, 0f, 80); fade(manageBar, 0f, 80)
+        fadeBar(0f, ZOOM_BAR_FADE_MS)
+        fade(bubbleFrame, 0f, ZOOM_CHROME_FADE_MS)
+        fade(manageBar, 0f, ZOOM_CHROME_FADE_MS)
         bubbleFrame.visibility = View.INVISIBLE
-        fade(scrim, 0f, 300)
+        fade(scrim, 0f, ZOOM_SCRIM_FADE_MS)
         card.alpha = 1f
         card.cardElevation = 0f
-        morph(from, CardMorph.toBox(box, full), null, ZOOM_TO_FULL_MS, frame = { t ->
+        morph(MorphPlan(from, CardMorph.toBox(box, full), null, ZOOM_TO_FULL_MS, CALM, 0L), frame = { t ->
             round(cardRadius * (1f - t))
         }, done = onFull)
         return true
@@ -1502,11 +1753,28 @@ class ExpandedWindow(
      * screen's shape (the plain cover then runs as before).
      */
     fun zoomFromFull(): Boolean {
-        if (!isShowing || hiding) return false
-        val key = selected ?: return false
+        val key = zoomFromFullKey() ?: return false
+        runZoomFromFull(key)
+        return true
+    }
+
+    private fun zoomFromFullKey(): String? {
+        if (!isShowing || hiding) return null
+        return zoomKeyForShownContent()
+    }
+
+    private fun zoomKeyForShownContent(): String? {
+        val key = selected ?: return null
+        return if (zoomContentMatchesScreen()) key else null
+    }
+
+    private fun zoomContentMatchesScreen(): Boolean {
         val spec = contentSpec ?: return false
         val screen = OverlayWindows.screenSize(wm)
-        if (!CardMorph.sameShape(spec.width, spec.height, screen.x, screen.y)) return false
+        return CardMorph.sameShape(spec.width, spec.height, screen.x, screen.y)
+    }
+
+    private fun runZoomFromFull(key: String) {
         stopTransitions()
         zooming = true
         fullFrom = null
@@ -1529,7 +1797,6 @@ class ExpandedWindow(
         // for the app itself on its display (Lab 3; was its first frame).
         cancelCoverTimers()
         whenAppShows(key, COVER_MAX_MS) { throughGate { settleFromFull() } }
-        return true
     }
 
     /**
@@ -1553,9 +1820,9 @@ class ExpandedWindow(
         val from = fullFrom
         fullFrom = null
         if (from == null || laidOutCard() == null) {
-            liftCover(300, 0)
-            fade(scrim, 1f, 300, delay = 40)
-            fadeBar(1f, 200, delay = 200)
+            liftCover(SETTLE_COVER_LIFT_MS, 0)
+            fade(scrim, 1f, SETTLE_SCRIM_FADE_MS, delay = 40)
+            fadeBar(1f, SETTLE_BAR_FADE_MS, delay = 200)
             card.alpha = 1f
             zooming = false
             settled()
@@ -1567,11 +1834,13 @@ class ExpandedWindow(
         // glide evenly into its place while the cover gives way to the scrim.
         card.animate().cancel()
         card.alpha = 0f
-        card.animate().alpha(1f).setDuration(look.anim.durationMillis(CARD_IN_MS)).setStartDelay(look.anim.delayMillis(0L)).setInterpolator(LINEAR).start()
-        liftCover(300, CARD_IN_MS)
-        fade(scrim, 1f, 300, delay = CARD_IN_MS + 40)
-        fadeBar(1f, 200, delay = CARD_IN_MS + 200)
-        morph(from, CardTransform.IDENTITY, null, ZOOM_FROM_FULL_MS, GLIDE, startDelay = CARD_IN_MS, frame = { t ->
+        card.animate().alpha(1f).setDuration(
+            look.anim.durationMillis(CARD_IN_MS)
+        ).setStartDelay(look.anim.delayMillis(0L)).setInterpolator(LINEAR).start()
+        liftCover(SETTLE_COVER_LIFT_MS, CARD_IN_MS)
+        fade(scrim, 1f, SETTLE_SCRIM_FADE_MS, delay = CARD_IN_MS + 40)
+        fadeBar(1f, SETTLE_BAR_FADE_MS, delay = CARD_IN_MS + 200)
+        morph(MorphPlan(from, CardTransform.IDENTITY, null, ZOOM_FROM_FULL_MS, GLIDE, CARD_IN_MS), frame = { t ->
             round(cardRadius * t)
         }, done = {
             zooming = false
@@ -1591,7 +1860,9 @@ class ExpandedWindow(
         if (fadeMs > 0) {
             // Lab6: in calmly instead of a hard cut to black.
             cover.alpha = 0f
-            cover.animate().alpha(1f).setDuration(look.anim.durationMillis(fadeMs)).setStartDelay(look.anim.delayMillis(0L)).setInterpolator(DecelerateInterpolator()).start()
+            cover.animate().alpha(1f).setDuration(
+                look.anim.durationMillis(fadeMs)
+            ).setStartDelay(look.anim.delayMillis(0L)).setInterpolator(DecelerateInterpolator()).start()
         } else {
             cover.alpha = 1f
         }
@@ -1612,17 +1883,21 @@ class ExpandedWindow(
 
     private fun uncover() {
         cancelCoverTimers()
-        liftCover(200, 0)
+        liftCover(UNCOVER_FADE_MS, 0)
     }
 
     /** Fades the cover out over [ms] after [delay]; its picture is let go once it is gone. */
     private fun liftCover(ms: Long, delay: Long) {
         if (cover.visibility != View.VISIBLE) return
         cover.animate().cancel()
-        cover.animate().alpha(0f).setDuration(look.anim.durationMillis(ms)).setStartDelay(look.anim.delayMillis(delay)).setInterpolator(DecelerateInterpolator()).withEndAction {
-            cover.visibility = View.GONE
-            setCoverPicture(null)
-        }.start()
+        cover.animate().alpha(0f)
+            .setDuration(look.anim.durationMillis(ms))
+            .setStartDelay(look.anim.delayMillis(delay))
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                cover.visibility = View.GONE
+                setCoverPicture(null)
+            }.start()
     }
 
     /** Lab6: [picture] (the app's snapshot) in the cover, or plain black with null; the old one is let go. */
@@ -1654,7 +1929,10 @@ class ExpandedWindow(
     /** Lab6: undoes [fadeForAdd] and lifts the cover (the add was dropped). */
     fun restoreAfterAdd() {
         if (!isShowing || hiding || zooming) return
-        fade(card, 1f, 150); fade(bubbleFrame, 1f, 150); fade(manageBar, 1f, 150); fadeBar(1f, 150)
+        fade(card, 1f, RESTORE_CHROME_FADE_MS)
+        fade(bubbleFrame, 1f, RESTORE_CHROME_FADE_MS)
+        fade(manageBar, 1f, RESTORE_CHROME_FADE_MS)
+        fadeBar(1f, RESTORE_CHROME_FADE_MS)
         uncover()
     }
 
@@ -1719,9 +1997,9 @@ class ExpandedWindow(
             return
         }
         placeCaret()
-        val anchor = start ?: CardMorph.nearCorner(box, 0.14f, alignRight)
+        val anchor = start ?: CardMorph.nearCorner(box, NEAR_CORNER_FRACTION, alignRight)
         val showPill = manageBar.isVisible
-        val pillShiftPx = ctx.dpF(14f)
+        val pillShiftPx = ctx.dpF(PILL_SHIFT_DP)
         if (showPill) {
             manageBar.animate().cancel()
             manageBar.alpha = 0f
@@ -1797,17 +2075,19 @@ class ExpandedWindow(
         if (key == null || animationsDisabled()) return
         val v = rowItems[key] ?: return
         v.animate().cancel()
-        val halfDur = look.anim.durationMillis(if (launch) 130L else 155L)
-        val sx = if (launch) 0.86f else 1.20f
-        val sy = if (launch) 1.14f else 0.88f
-        val shiftX = if (launch) (if (alignRight) -ctx.dpF(3f) else ctx.dpF(3f)) else 0f
+        val halfDur = look.anim.durationMillis(if (launch) ICON_LAUNCH_MS else ICON_ABSORB_MS)
+        val sx = if (launch) ICON_LAUNCH_SCALE_X else ICON_ABSORB_SCALE_X
+        val sy = if (launch) ICON_LAUNCH_SCALE_Y else ICON_ABSORB_SCALE_Y
+        val shiftX = if (launch) {
+            if (alignRight) -ctx.dpF(ICON_PULSE_SHIFT_DP) else ctx.dpF(ICON_PULSE_SHIFT_DP)
+        } else 0f
         v.animate().alpha(1f).scaleX(sx).scaleY(sy).translationX(shiftX)
             .setDuration(halfDur)
             .setInterpolator(DecelerateInterpolator())
             .withEndAction {
                 v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f)
-                    .setDuration(look.anim.durationMillis(210L))
-                    .setInterpolator(OvershootInterpolator(1.8f))
+                    .setDuration(look.anim.durationMillis(ICON_RETURN_MS))
+                    .setInterpolator(OvershootInterpolator(ICON_RETURN_OVERSHOOT))
                     .start()
             }.start()
     }
@@ -1824,11 +2104,11 @@ class ExpandedWindow(
         bubbleFrame.setShowTip(selected != null)
         if (!inBar) {
             bubbleFrame.visibility = View.VISIBLE
-            if (bubbleFrame.alpha < 1f) fade(bubbleFrame, 1f, 100)
+            if (bubbleFrame.alpha < 1f) fade(bubbleFrame, 1f, SETTLED_FRAME_FADE_MS)
         }
         manageBar.translationY = 0f
         if (manageBar.isVisible && manageBar.alpha < 1f) {
-            fade(manageBar, 1f, 120)
+            fade(manageBar, 1f, SETTLED_DOCK_FADE_MS)
         }
     }
 
@@ -1876,21 +2156,23 @@ class ExpandedWindow(
         copy.forEach { it.cancel() }
     }
 
+    private data class MorphPlan(
+        val from: CardTransform,
+        val to: CardTransform,
+        val spring: SpringForce?,
+        val ms: Long,
+        val interpolator: TimeInterpolator,
+        val startDelay: Long
+    )
+
     /**
-     * Drives the card from [from] (t = 0) to [to] (t = 1): on [spring], else
-     * calmly over [ms]. [frame] runs after every step; [done] only when it ran
-     * to its end (not when cancelled).
+     * Drives the card from [plan]'s from (t = 0) to its to (t = 1): on its spring,
+     * else calmly over its ms. [frame] runs after every step; [done] only when it
+     * ran to its end (not when cancelled).
      */
-    private fun morph(
-        from: CardTransform,
-        to: CardTransform,
-        spring: SpringForce?,
-        ms: Long = 0,
-        interpolator: TimeInterpolator = CALM,
-        startDelay: Long = 0L,
-        frame: (Float) -> Unit = {},
-        done: () -> Unit = {}
-    ) {
+    private fun morph(plan: MorphPlan, frame: (Float) -> Unit, done: () -> Unit) {
+        val from = plan.from; val to = plan.to; val spring = plan.spring
+        val ms = plan.ms; val interpolator = plan.interpolator; val startDelay = plan.startDelay
         cancelMorph()
         val step = { t: Float ->
             applyCard(CardMorph.lerp(from, to, t))
@@ -1981,10 +2263,18 @@ class ExpandedWindow(
     /** The card's laid-out place in the window; null until it is where [layoutAll] put it. */
     private fun laidOutCard(): Box? {
         val lp = card.layoutParams as FrameLayout.LayoutParams
-        if (lp.width <= 0 || lp.height <= 0) return null
-        if (card.width != lp.width || card.height != lp.height) return null
-        if (card.left != lp.leftMargin || card.top != lp.topMargin) return null
+        if (!cardLaidOutAt(lp)) return null
         return Box(card.left.toFloat(), card.top.toFloat(), card.width.toFloat(), card.height.toFloat())
+    }
+
+    private fun cardLaidOutAt(lp: FrameLayout.LayoutParams): Boolean {
+        if (lp.width <= 0 || lp.height <= 0) return false
+        return cardAtLayoutPosition(lp)
+    }
+
+    private fun cardAtLayoutPosition(lp: FrameLayout.LayoutParams): Boolean {
+        val sizeMatches = card.width == lp.width && card.height == lp.height
+        return sizeMatches && card.left == lp.leftMargin && card.top == lp.topMargin
     }
 
     /**
@@ -1994,9 +2284,16 @@ class ExpandedWindow(
     private fun fullScreenCard(box: Box): Box? {
         val spec = contentSpec ?: return null
         val screen = OverlayWindows.screenSize(wm)
-        if (!CardMorph.sameShape(spec.width, spec.height, screen.x, screen.y)) return null
+        return if (canFullScreen(spec, screen)) fullScreenBox(box, screen) else null
+    }
+
+    private fun canFullScreen(spec: DisplaySpec, screen: android.graphics.Point): Boolean {
+        if (!CardMorph.sameShape(spec.width, spec.height, screen.x, screen.y)) return false
         val clp = content.layoutParams
-        if (content.width <= 0 || content.width != clp.width || content.height != clp.height) return null
+        return content.width > 0 && content.width == clp.width && content.height == clp.height
+    }
+
+    private fun fullScreenBox(box: Box, screen: android.graphics.Point): Box {
         val r = Rect(0, 0, content.width, content.height)
         card.offsetDescendantRectToMyCoords(content, r)
         val inCard = Box(r.left.toFloat(), r.top.toFloat(), r.width().toFloat(), r.height().toFloat())
@@ -2069,20 +2366,25 @@ class ExpandedWindow(
         val hz = PanelPower.setMaxRefreshRate(params, maxHz)
         val st = PanelPower.setSustained(params, steady)
         if (!hz && !st) return null
+        return commitPanelPower(maxHz, steady)
+    }
+
+    private fun commitPanelPower(maxHz: Float, steady: Boolean): String {
         if (isShowing) {
             try {
                 wm.updateViewLayout(root, params)
-            } catch (e: Exception) {
+            } catch (expected: Exception) {
                 // Like applyFlags: keep what the window really has, so the next call
                 // tries again instead of seeing "nothing changed".
                 PanelPower.setMaxRefreshRate(params, powerHz)
                 PanelPower.setSustained(params, powerSteady)
-                return "panel window not updated: ${e.javaClass.simpleName}: ${e.message}"
+                return "panel window not updated: ${expected.javaClass.simpleName}: ${expected.message}"
             }
         }
         powerHz = maxHz
         powerSteady = steady
-        return "screen ${if (maxHz > 0f) "up to ${maxHz.toInt()} Hz" else "free"}, steady performance ${if (steady) "on" else "off"}"
+        return "screen ${if (maxHz > 0f) "up to ${maxHz.toInt()} Hz" else "free"}, steady performance " +
+            "${if (steady) "on" else "off"}"
     }
 
     /**
@@ -2096,9 +2398,9 @@ class ExpandedWindow(
         if (!isShowing) return
         try {
             wm.updateViewLayout(root, params)
-        } catch (e: Exception) {
+        } catch (expected: Exception) {
             params.flags = old
-            trace?.invoke("panel window not made $what: ${e.javaClass.simpleName}: ${e.message}")
+            trace?.invoke("panel window not made $what: ${expected.javaClass.simpleName}: ${expected.message}")
         }
     }
 
@@ -2114,41 +2416,60 @@ class ExpandedWindow(
         clearDragMirror()
         val showing = isShowing
         val hadPlus = rowItems.containsKey(PLUS)
-        val before = if (showing) {
-            rowItems.filterValues { it.height > 0 }.mapValues { (_, v) -> itemTopInRoot(v) }
-        } else emptyMap()
+        val before = if (showing) oldRowTops() else emptyMap()
         val order = BubbleRow.order(sessions.map { it.pkg })
-        val animateRow = showing && !animationsDisabled() && (animate || before.isNotEmpty())
+        val animateRow = shouldAnimateRow(showing, animate, before)
         val plusReenters = animateRow && BubbleRow.plusReenters(hadPlus, PLUS in order)
-        val followCaret = animateRow && selected?.let { it in order && it in before } == true
-        if (animateRow && PLUS !in order) rowItems[PLUS]?.let { old ->
-            old.animate().cancel()
-            rowList.overlay.add(old)
-            old.animate().alpha(0f).scaleX(0.55f).scaleY(0.55f)
-                .setDuration(look.anim.durationMillis(140L))
-                .withEndAction { rowList.overlay.remove(old) }.start()
-        }
+        val followCaret = shouldFollowCaret(animateRow, order, before)
+        if (animateRow && PLUS !in order) animatePlusExit()
         rowList.removeAllViews()
         rowScroll.scrollTo(0, 0)
         rowItems.clear()
         cancelRowSlideWait()
         // Lab 8: "+" on top while there is room, then the apps (the bar's order in the mockup).
         val byPkg = sessions.associateBy { it.pkg }
-        order.forEach { key ->
-            if (key == PLUS) addRowItem(PLUS, plusBubble())
-            else byPkg[key]?.let { s -> addRowItem(s.pkg, appBubble(s)) }
-        }
+        addRowItems(order, byPkg)
         if (followCaret) animateCaretNext = true
         setRings(lastRings)
         setOwnChoices(ownChoiceKeys)
         // 1.6.7: the app whose menu is open left the bubble.
-        if (appMenuState?.pkg?.let { k -> sessions.none { it.pkg == k } } == true) hideAppMenu()
+        if (appMenuLeftRow(sessions)) hideAppMenu()
         if (isShowing) layoutAll()
         row.post { placeCaret() }
         if (animateRow) {
             if (plusReenters) animatePlusReentry(rowItems[PLUS])
             if (before.isNotEmpty()) slideRowFrom(before)
         }
+    }
+
+    private fun oldRowTops(): Map<String, Int> =
+        rowItems.filterValues { it.height > 0 }.mapValues { (_, v) -> itemTopInRoot(v) }
+
+    private fun shouldAnimateRow(showing: Boolean, animate: Boolean, before: Map<String, Int>): Boolean =
+        showing && !animationsDisabled() && (animate || before.isNotEmpty())
+
+    private fun shouldFollowCaret(animateRow: Boolean, order: List<String>, before: Map<String, Int>): Boolean =
+        animateRow && selected?.let { it in order && it in before } == true
+
+    private fun animatePlusExit() {
+        val old = rowItems[PLUS] ?: return
+        old.animate().cancel()
+        rowList.overlay.add(old)
+        old.animate().alpha(0f).scaleX(PLUS_SMALL_SCALE).scaleY(PLUS_SMALL_SCALE)
+            .setDuration(look.anim.durationMillis(PLUS_EXIT_MS))
+            .withEndAction { rowList.overlay.remove(old) }.start()
+    }
+
+    private fun addRowItems(order: List<String>, byPkg: Map<String, BubbleSession>) {
+        order.forEach { key ->
+            if (key == PLUS) addRowItem(PLUS, plusBubble())
+            else byPkg[key]?.let { s -> addRowItem(s.pkg, appBubble(s)) }
+        }
+    }
+
+    private fun appMenuLeftRow(sessions: List<BubbleSession>): Boolean {
+        val pkg = appMenuState?.pkg ?: return false
+        return sessions.none { it.pkg == pkg }
     }
 
     private var rowSlideWait: ViewTreeObserver.OnPreDrawListener? = null
@@ -2192,13 +2513,13 @@ class ExpandedWindow(
         if (v == null) return
         v.animate().cancel()
         v.alpha = 0f
-        v.scaleX = 0.55f
-        v.scaleY = 0.55f
-        v.translationX = (if (alignRight) 1f else -1f) * ctx.dpF(10f)
+        v.scaleX = PLUS_SMALL_SCALE
+        v.scaleY = PLUS_SMALL_SCALE
+        v.translationX = (if (alignRight) 1f else -1f) * ctx.dpF(PLUS_REENTRY_SHIFT_DP)
         v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f)
             .setStartDelay(look.anim.delayMillis(0L))
             .setDuration(look.anim.durationMillis(ROW_SLIDE_MS))
-            .setInterpolator(OvershootInterpolator(1.4f)).start()
+            .setInterpolator(OvershootInterpolator(PLUS_REENTRY_OVERSHOOT)).start()
     }
 
     /**
@@ -2233,7 +2554,7 @@ class ExpandedWindow(
         resetCard()
         setFocusable(true)
         scrim.alpha = 1f
-        fadeBar(1f, 150)
+        fadeBar(1f, BAR_REVEAL_MS)
     }
 
     private var rotateVideo = false
@@ -2242,7 +2563,7 @@ class ExpandedWindow(
         recoverFromInterruptedZoom()
         val wasBar = leaveBar()
         val wasMorphing = morphSpring != null || morphCalm != null
-        val needsReveal = wasBar || wasMorphing || card.alpha < 0.99f || appWait != null || layoutWait != null
+        val needsReveal = contentNeedsReveal(wasBar, wasMorphing)
         if (wasMorphing) {
             cancelMorph()
             liquidBridge.clear()
@@ -2250,7 +2571,7 @@ class ExpandedWindow(
         }
         activePanelSize = panelSize
         val prev = selected
-        val canIris = !animationsDisabled() && !needsReveal && prev != null && prev != s.pkg && contentSettled()
+        val canIris = canIrisFrom(prev, s.pkg, needsReveal)
         val shot = if (canIris) captureCurrentContent(wasPicker = prev == PLUS) else null
         animateCaretNext = caretSettled()
         finishContentTransition()
@@ -2263,6 +2584,37 @@ class ExpandedWindow(
         appBadge.visibility = if (s.pkg in ownChoiceKeys) View.VISIBLE else View.GONE
         this.rotateVideo = rotateVideo
         contentSpec = s.spec
+        installAppContent()
+        showDockAfterSwitch(needsReveal)
+        if (row.alpha < 1f) fadeBar(1f, BAR_REVEAL_MS)
+        layoutAll()
+        panel.show(s.pkg, s.spec)
+        if (shot != null) {
+            animateIconLiquid(s.pkg, launch = true)
+            irisReveal(shot, s.pkg, waitForFirstFrame = true)
+        } else if (canFadeInContent(needsReveal, prev, s.pkg)) {
+            fadeInContent()
+        }
+        // Lab 8: from the bar (or if a previous open/add left the card hidden) open out of the app's place.
+        if (needsReveal) growFromRow(s.pkg)
+    }
+
+    private fun contentNeedsReveal(wasBar: Boolean, wasMorphing: Boolean): Boolean =
+        wasBar || wasMorphing || card.alpha < SHOWN_ALPHA_THRESHOLD || appWait != null || layoutWait != null
+
+    private fun canIrisFrom(prev: String?, target: String, needsReveal: Boolean): Boolean {
+        if (needsReveal) return false
+        val otherTarget = prev != null && prev != target
+        return otherTarget && !animationsDisabled() && contentSettled()
+    }
+
+    private fun canFadeInContent(needsReveal: Boolean, prev: String?, pkg: String): Boolean {
+        if (needsReveal) return false
+        val switched = prev != null && prev != pkg
+        return switched && !animationsDisabled() && contentSettled()
+    }
+
+    private fun installAppContent() {
         picker.dismissMenu()
         picker.hideKeyboard()
         setOwnTextInput(false)
@@ -2272,46 +2624,41 @@ class ExpandedWindow(
         // the card colour showed through (slate in dark mode, white in light):
         // a grey/white flash in the panel when an app starts. Black instead.
         content.setBackgroundColor(Color.BLACK)
-        content.addView(panel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        val dockNeedsFadeIn = manageBar.visibility != View.VISIBLE || manageBar.alpha < 0.99f
+        content.addView(
+            panel,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+    }
+
+    private fun showDockAfterSwitch(needsReveal: Boolean) {
+        val dockNeedsFadeIn = manageBar.visibility != View.VISIBLE || manageBar.alpha < SHOWN_ALPHA_THRESHOLD
         manageBar.animate().cancel()
         manageBar.visibility = View.VISIBLE
         manageBar.scrollTo(0, 0)
         if (!needsReveal && dockNeedsFadeIn && !animationsDisabled()) {
-            if (manageBar.alpha <= 0.01f) manageBar.translationY = ctx.dpF(14f)
+            if (manageBar.alpha <= BAR_HIDDEN_ALPHA) manageBar.translationY = ctx.dpF(DOCK_SLIDE_DP)
             manageBar.animate().alpha(1f).translationY(0f)
-                .setDuration(look.anim.durationMillis(220L))
+                .setDuration(look.anim.durationMillis(DOCK_SHOW_MS))
                 .setInterpolator(EMPHASIZED_DECEL)
                 .start()
         } else if (!needsReveal) {
             manageBar.alpha = 1f
             manageBar.translationY = 0f
         }
-        if (row.alpha < 1f) fadeBar(1f, 150)
-        layoutAll()
-        panel.show(s.pkg, s.spec)
-        if (shot != null) {
-            animateIconLiquid(s.pkg, launch = true)
-            irisReveal(shot, s.pkg, waitForFirstFrame = true)
-        } else if (!needsReveal && prev != null && prev != s.pkg && !animationsDisabled() && contentSettled()) {
-            fadeInContent()
-        }
-        // Lab 8: from the bar (or if a previous open/add left the card hidden) open out of the app's place.
-        if (needsReveal) growFromRow(s.pkg)
     }
 
     fun showPicker(full: Boolean, panelSize: PanelSize = activePanelSize) {
         recoverFromInterruptedZoom()
         val wasBar = leaveBar()
         val wasMorphing = morphSpring != null || morphCalm != null
-        val needsReveal = wasBar || wasMorphing || card.alpha < 0.99f || appWait != null || layoutWait != null
+        val needsReveal = contentNeedsReveal(wasBar, wasMorphing)
         if (wasMorphing) {
             cancelMorph()
             liquidBridge.clear()
             content.alpha = 1f
         }
         val prev = selected
-        val canIris = !animationsDisabled() && !needsReveal && prev != null && prev != PLUS && contentSettled()
+        val canIris = canIrisFrom(prev, PLUS, needsReveal)
         val shot = if (canIris) captureCurrentContent(wasPicker = false) else null
         activePanelSize = panelSize
         picker.setPanelSize(panelSize)
@@ -2325,14 +2672,38 @@ class ExpandedWindow(
         selectedSessionId = null
         hideAppMenu()
         contentSpec = null
+        installPickerContent()
+        hideDockForPicker(needsReveal)
+        // Only a picker with its search field takes the keyboard; "bubble full" has none.
+        setOwnTextInput(!full)
+        if (row.alpha < 1f) fadeBar(1f, BAR_REVEAL_MS)
+        if (full) picker.showFull() else picker.showLoading()
+        layoutAll()
+        if (shot != null) {
+            animateIconLiquid(PLUS, launch = true)
+            irisReveal(shot, PLUS, waitForFirstFrame = false)
+        }
+        // Lab 8: from the bar (or if a previous open/add left the card hidden) the picker opens out of "+".
+        if (needsReveal) {
+            whenCardLaidOut { box -> openFrom(box, rowItems[PLUS]?.takeIf { it.width > 0 }?.let { itemBox(it) }) }
+        }
+    }
+
+    private fun installPickerContent() {
         panel.clear()
         content.removeAllViews()
         content.background = null
-        content.addView(picker, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        content.addView(
+            picker,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+    }
+
+    private fun hideDockForPicker(needsReveal: Boolean) {
         manageBar.animate().cancel()
         if (!needsReveal && manageBar.isVisible && !animationsDisabled()) {
-            manageBar.animate().alpha(0f).translationY(ctx.dpF(14f))
-                .setDuration(look.anim.durationMillis(180L))
+            manageBar.animate().alpha(0f).translationY(ctx.dpF(DOCK_SLIDE_DP))
+                .setDuration(look.anim.durationMillis(DOCK_HIDE_MS))
                 .setInterpolator(EXIT)
                 .withEndAction {
                     if (selected == PLUS) {
@@ -2343,17 +2714,6 @@ class ExpandedWindow(
         } else {
             manageBar.visibility = View.GONE
         }
-        // Only a picker with its search field takes the keyboard; "bubble full" has none.
-        setOwnTextInput(!full)
-        if (row.alpha < 1f) fadeBar(1f, 150)
-        if (full) picker.showFull() else picker.showLoading()
-        layoutAll()
-        if (shot != null) {
-            animateIconLiquid(PLUS, launch = true)
-            irisReveal(shot, PLUS, waitForFirstFrame = false)
-        }
-        // Lab 8: from the bar (or if a previous open/add left the card hidden) the picker opens out of "+".
-        if (needsReveal) whenCardLaidOut { box -> openFrom(box, rowItems[PLUS]?.takeIf { it.width > 0 }?.let { itemBox(it) }) }
     }
 
     fun relayout() {
@@ -2405,12 +2765,22 @@ class ExpandedWindow(
     fun onAppLaunchFinished(key: String, sessionId: Long, displayId: Int) {
         val wasPending = appLaunches.finished(key, sessionId, displayId)
         if (!wasPending) return
-        val w = appWait ?: return
-        if (w.key != key || w.sessionId != sessionId) return
-        if (w.launchDisplayId != null && w.launchDisplayId != displayId) return
-        if (placedKey == key) return
+        val w = matchingAppWait(key, sessionId, displayId) ?: return
         finishAppWait(w)
     }
+
+    private fun matchingAppWait(key: String, sessionId: Long, displayId: Int): AppWait? {
+        val w = appWait ?: return null
+        return w.takeIf { matchesWait(it, key, sessionId, displayId) }
+    }
+
+    private fun matchesWait(w: AppWait, key: String, sessionId: Long, displayId: Int): Boolean {
+        val sameTarget = w.key == key && w.sessionId == sessionId
+        return sameTarget && waitDisplayMatches(w, displayId) && placedKey != key
+    }
+
+    private fun waitDisplayMatches(w: AppWait, displayId: Int): Boolean =
+        w.launchDisplayId == null || w.launchDisplayId == displayId
 
     /**
      * Runs [action] once [key] is placed on its display and has drawn:
@@ -2456,6 +2826,10 @@ class ExpandedWindow(
             w.checkAgain = true
             return
         }
+        schedulePictureCheck(w)
+    }
+
+    private fun schedulePictureCheck(w: AppWait) {
         val now = SystemClock.uptimeMillis()
         val tooSoon = if (w.lastPictureCheckAt > 0L) w.lastPictureCheckAt + PICTURE_POLL_MIN_MS - now else 0L
         if (tooSoon > 0L) {
@@ -2531,25 +2905,33 @@ class ExpandedWindow(
         override fun run() {
             if (appWait !== this) return
             val now = SystemClock.uptimeMillis()
-            if (placedAt == 0L && placedKey != key) {
-                val pendingDisplay = sessionId?.let { appLaunches.pendingDisplayId(key, it) }
-                val launchPending = pendingDisplay != null &&
-                    (launchDisplayId == null || launchDisplayId == pendingDisplay)
-                when (AppWaitDeadline.decide(now, start, maxMs, placed = false, launchPending = launchPending)) {
-                    AppWaitDeadlineAction.DEFER -> {
-                        if (!deferred) {
-                            deferred = true
-                            val phase = sessionId?.let { appLaunches.phase(key, it) }?.name?.lowercase() ?: "pending"
-                            trace?.invoke("panel: $key launch still $phase after ${now - start} ms - holding the cover up to ${hardDeadline - start} ms")
-                        }
-                        root.removeCallbacks(this)
-                        root.postDelayed(this, (hardDeadline - now).coerceAtLeast(1L))
-                        return
-                    }
-                    AppWaitDeadlineAction.SHOW_NOW, AppWaitDeadlineAction.SHOW_AT_HARD_LIMIT -> {}
-                }
-            }
+            if (placedAt == 0L && placedKey != key && tryDefer(now)) return
             finishAppWait(this)
+        }
+
+        private fun tryDefer(now: Long): Boolean {
+            val pendingDisplay = sessionId?.let { appLaunches.pendingDisplayId(key, it) }
+            val launchPending = pendingDisplay != null &&
+                (launchDisplayId == null || launchDisplayId == pendingDisplay)
+            return when (AppWaitDeadline.decide(now, start, maxMs, placed = false, launchPending = launchPending)) {
+                AppWaitDeadlineAction.DEFER -> {
+                    markDeferred(now)
+                    root.removeCallbacks(this)
+                    root.postDelayed(this, (hardDeadline - now).coerceAtLeast(1L))
+                    true
+                }
+                AppWaitDeadlineAction.SHOW_NOW, AppWaitDeadlineAction.SHOW_AT_HARD_LIMIT -> false
+            }
+        }
+
+        private fun markDeferred(now: Long) {
+            if (deferred) return
+            deferred = true
+            val phase = sessionId?.let { appLaunches.phase(key, it) }?.name?.lowercase() ?: "pending"
+            trace?.invoke(
+                "panel: $key launch still $phase after ${now - start} ms - holding the cover up to " +
+                    "${hardDeadline - start} ms"
+            )
         }
 
         fun runAction() = action()
@@ -2566,23 +2948,45 @@ class ExpandedWindow(
         val framedAt = w.framedAt
         val blackFrames = w.blackFrames
         val ms = SystemClock.uptimeMillis() - start
-        if (placedAt > 0 && framedAt == 0L && blackFrames > 0) blackApps += key
+        noteWaitOutcome(w, key, placedAt, framedAt, blackFrames)
+        trace?.invoke(appWaitTrace(w, ms))
+        notifyWaitOutcome(key, placedAt, framedAt, blackFrames, ms)
+        w.runAction()
+    }
+
+    private fun noteWaitOutcome(w: AppWait, key: String, placedAt: Long, framedAt: Long, blackFrames: Int) {
+        val placedBlack = placedAt > 0 && framedAt == 0L && blackFrames > 0
+        if (placedBlack) blackApps += key
         else if (framedAt > 0 && !w.black) blackApps -= key
         if (key in blackApps) lookAgainLater(key)
         if (framedAt > 0 && !w.black) appSettle.shown(key, w.sessionId, w.launchDisplayId, contentSpec)
+    }
+
+    private fun notifyWaitOutcome(key: String, placedAt: Long, framedAt: Long, blackFrames: Int, ms: Long) {
+        val neverDrew = placedAt > 0 && framedAt == 0L
+        if (neverDrew && blackFrames == 0) drewNothing?.invoke(key)
+        if (neverDrew && blackFrames >= BLACK_FRAME_LIMIT && ms >= BLACK_FRAME_MAX_MS) {
+            drewOnlyBlack?.invoke(key)
+        }
+    }
+
+    private fun appWaitTrace(w: AppWait, ms: Long): String {
+        val key = w.key
+        val start = w.start
+        val placedAt = w.placedAt
+        val framedAt = w.framedAt
+        val blackFrames = w.blackFrames
         val black = if (blackFrames > 0) ", $blackFrames black frame(s) skipped" else ""
-        trace?.invoke(
-            when {
-                w.black -> "panel: $key shows after $ms ms, still black as last time"
-                framedAt > 0 -> "panel: $key shows after $ms ms (placed after ${placedAt - start} ms, drew ${framedAt - placedAt} ms later, looked ${w.lookMs} ms$black)"
-                blackFrames > 0 -> "panel: $key placed after ${placedAt - start} ms but drew only black ($blackFrames frames) - shown after $ms ms anyway"
-                placedAt > 0 -> "panel: $key placed after ${placedAt - start} ms but drew nothing - shown after $ms ms anyway"
-                else -> "panel: $key not placed within $ms ms - shown anyway"
-            }
-        )
-        if (placedAt > 0 && framedAt == 0L && blackFrames == 0) drewNothing?.invoke(key)
-        if (placedAt > 0 && framedAt == 0L && blackFrames >= 10 && ms >= 1200) drewOnlyBlack?.invoke(key)
-        w.runAction()
+        return when {
+            w.black -> "panel: $key shows after $ms ms, still black as last time"
+            framedAt > 0 -> "panel: $key shows after $ms ms (placed after ${placedAt - start} ms, drew " +
+                "${framedAt - placedAt} ms later, looked ${w.lookMs} ms$black)"
+            blackFrames > 0 -> "panel: $key placed after ${placedAt - start} ms but drew only black " +
+                "($blackFrames frames) - shown after $ms ms anyway"
+            placedAt > 0 -> "panel: $key placed after ${placedAt - start} ms but drew nothing - shown after $ms " +
+                "ms anyway"
+            else -> "panel: $key not placed within $ms ms - shown anyway"
+        }
     }
 
     // ---- Lab 2: transitions inside the open panel -------------------------------
@@ -2594,8 +2998,17 @@ class ExpandedWindow(
      * when it cannot run (the caller then does what it did before).
      */
     fun closeOut(key: String, onCancel: () -> Unit, then: () -> Unit): Boolean {
-        if (!isShowing || hiding || zooming) return false
-        val box = laidOutCard() ?: return false
+        val box = closeOutBox() ?: return false
+        animateCloseOut(key, box, onCancel, then)
+        return true
+    }
+
+    private fun closeOutBox(): Box? {
+        if (!isShowing || hiding || zooming) return null
+        return laidOutCard()
+    }
+
+    private fun animateCloseOut(key: String, box: Box, onCancel: () -> Unit, then: () -> Unit) {
         dropContentTransition()
         cancelFrameWait()
         cancelLayoutWait()
@@ -2607,7 +3020,7 @@ class ExpandedWindow(
             onCancel()
         }
         current = t
-        fade(bubbleFrame, 0f, 100)
+        fade(bubbleFrame, 0f, CLOSE_OUT_FRAME_FADE_MS)
         rowItems[key]?.let {
             it.animate().cancel()
             it.animate().scaleX(0f).scaleY(0f).alpha(0f)
@@ -2616,14 +3029,14 @@ class ExpandedWindow(
                 .setInterpolator(EXIT).start()
         }
         val base = card.alpha
-        morph(currentCard(), CardMorph.toBox(box, CardMorph.centred(box, CLOSE_OUT_TO)), null, CLOSE_OUT_MS, EXIT,
+        morph(MorphPlan(currentCard(), CardMorph.toBox(box, CardMorph.centred(box, CLOSE_OUT_TO)), null,
+            CLOSE_OUT_MS, EXIT, 0L),
             frame = { p -> card.alpha = base * (1f - p) },
             done = {
                 if (current === t) current = null
                 closingOut = false
                 then()
             })
-        return true
     }
 
     /**
@@ -2661,7 +3074,7 @@ class ExpandedWindow(
             afterFirstFrame(REVEAL_WAIT_MS) {
                 if (current !== t) return@afterFirstFrame
                 uncover()
-                morph(from, CardTransform.IDENTITY, null, REVEAL_MS,
+                morph(MorphPlan(from, CardTransform.IDENTITY, null, REVEAL_MS, CALM, 0L),
                     frame = { p ->
                         card.alpha = p
                         bubbleFrame.alpha = p
@@ -2678,42 +3091,38 @@ class ExpandedWindow(
     /** Captures a still of the outgoing panel (live app or picker) for an Iris Reveal transition. */
     private fun captureCurrentContent(wasPicker: Boolean): Bitmap? {
         // TextureView snapshots omit the parent view's rotation.
-        if (!wasPicker) return if (panel.rotation == 0f) panel.snapshot() else null
+        if (!wasPicker) return capturePanelContent()
+        return capturePickerContent()
+    }
+
+    private fun capturePanelContent(): Bitmap? =
+        if (panel.rotation == 0f) panel.snapshot() else null
+
+    private fun capturePickerContent(): Bitmap? {
         val w = picker.width
         val h = picker.height
         if (w <= 0 || h <= 0) return null
         return try {
             // Half size like the app still: the transition scales it to the card.
             createBitmap(maxOf(1, w / 2), maxOf(1, h / 2)).also { bmp ->
-                picker.draw(Canvas(bmp).apply { scale(0.5f, 0.5f) })
+                picker.draw(Canvas(bmp).apply { scale(SHOT_SCALE_FACTOR, SHOT_SCALE_FACTOR) })
             }
         } catch (_: Throwable) {
             null
         }
     }
 
-    /**
-     * Circular Iris Reveal sweeping out from [targetKey]'s arrow tip across the card.
-     * Draws the outgoing [shot] above the live incoming view (so live TextureView stays 1:1
-     * unclipped) while punching an expanding circular opening outward from the pointer.
-     */
-    private fun irisReveal(shot: Bitmap, targetKey: String, waitForFirstFrame: Boolean) {
-        fun computeOrigin(cw: Float, ch: Float): Pair<Float, Float> {
-            val item = rowItems[targetKey]
-            val ox = if (alignRight) cw + ctx.dpF(6f) else -ctx.dpF(6f)
-            val oy = if (item != null && item.height > 0) {
-                (itemCentreY(item) - card.top).toFloat().coerceIn(0f, ch)
-            } else {
-                ch / 2f
-            }
-            return ox to oy
-        }
-        val (initX, initY) = computeOrigin(content.width.toFloat().coerceAtLeast(1f), content.height.toFloat().coerceAtLeast(1f))
-        val mask = IrisMaskView(ctx, shot, initX, initY, palette.frame)
-        content.addView(mask, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    /** The state of one iris reveal: its mask, its animation and how it ends. */
+    private inner class IrisRevealState(
+        val mask: IrisMaskView,
+        val shot: Bitmap,
+        val targetKey: String
+    ) {
         var anim: ValueAnimator? = null
         var startPost: Runnable? = null
-        val t = ContentTransition { _ ->
+        lateinit var transition: ContentTransition
+
+        fun clear() {
             cancelFrameWait()
             startPost?.let { root.removeCallbacks(it) }
             startPost = null
@@ -2724,41 +3133,69 @@ class ExpandedWindow(
                 else shot.recycle()
             }
         }
-        current = t
-        val beginReveal = {
-            if (current === t) {
-                val cw = content.width.toFloat()
-                val ch = content.height.toFloat()
-                val duration = look.anim.durationMillis(IRIS_SWITCH_MS)
-                if (cw <= 0f || ch <= 0f || duration <= 0L) {
-                    t.end(false)
-                } else {
-                    // Recompute origin after layout so S/M/L or orientation changes anchor cleanly at the arrow tip.
-                    val (ox, oy) = computeOrigin(cw, ch)
-                    mask.setOrigin(ox, oy)
-                    val maxR = CardMorph.irisMaxRadius(cw, ch, ox, oy) + ctx.dpF(3f)
-                    val a = ValueAnimator.ofFloat(0f, maxR).setDuration(duration)
-                    a.interpolator = EMPHASIZED_DECEL
-                    a.addUpdateListener { va -> mask.setRadius(va.animatedValue as Float) }
-                    a.addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(animation: Animator) {
-                            if (anim === animation) anim = null
-                            t.end(false)
-                        }
-                    })
-                    anim = a
-                    a.start()
-                }
+
+        fun begin() {
+            if (current !== transition) return
+            val cw = content.width.toFloat()
+            val ch = content.height.toFloat()
+            val duration = look.anim.durationMillis(IRIS_SWITCH_MS)
+            if (cw <= 0f || ch <= 0f || duration <= 0L) {
+                transition.end(false)
+            } else {
+                // Recompute origin after layout so S/M/L or orientation changes anchor cleanly at the arrow tip.
+                val (ox, oy) = irisOrigin(targetKey, cw, ch)
+                mask.setOrigin(ox, oy)
+                val maxR = CardMorph.irisMaxRadius(cw, ch, ox, oy) + ctx.dpF(IRIS_RADIUS_PAD_DP)
+                val a = ValueAnimator.ofFloat(0f, maxR).setDuration(duration)
+                a.interpolator = EMPHASIZED_DECEL
+                a.addUpdateListener { va -> mask.setRadius(va.animatedValue as Float) }
+                a.addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (anim === animation) anim = null
+                        transition.end(false)
+                    }
+                })
+                anim = a
+                a.start()
             }
         }
+    }
+
+    private fun irisOrigin(targetKey: String, cw: Float, ch: Float): Pair<Float, Float> {
+        val item = rowItems[targetKey]
+        val ox = if (alignRight) cw + ctx.dpF(IRIS_TIP_OFFSET_DP) else -ctx.dpF(IRIS_TIP_OFFSET_DP)
+        val oy = if (item != null && item.height > 0) {
+            (itemCentreY(item) - card.top).toFloat().coerceIn(0f, ch)
+        } else {
+            ch / 2f
+        }
+        return ox to oy
+    }
+
+    /**
+     * Circular Iris Reveal sweeping out from [targetKey]'s arrow tip across the card.
+     * Draws the outgoing [shot] above the live incoming view (so live TextureView stays 1:1
+     * unclipped) while punching an expanding circular opening outward from the pointer.
+     */
+    private fun irisReveal(shot: Bitmap, targetKey: String, waitForFirstFrame: Boolean) {
+        val (initX, initY) =
+            irisOrigin(targetKey, content.width.toFloat().coerceAtLeast(1f), content.height.toFloat().coerceAtLeast(1f))
+        val mask = IrisMaskView(ctx, shot, initX, initY, palette.frame)
+        content.addView(
+            mask, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        val iris = IrisRevealState(mask, shot, targetKey)
+        val t = ContentTransition { _ -> iris.clear() }
+        current = t
+        iris.transition = t
         if (waitForFirstFrame) {
-            afterFirstFrame(SWITCH_WAIT_MS) { beginReveal() }
+            afterFirstFrame(SWITCH_WAIT_MS) { iris.begin() }
         } else {
             val r = Runnable {
-                startPost = null
-                beginReveal()
+                iris.startPost = null
+                iris.begin()
             }
-            startPost = r
+            iris.startPost = r
             root.post(r)
         }
     }
@@ -2775,11 +3212,11 @@ class ExpandedWindow(
         }
         current = t
         panel.alpha = 0f
-        panel.scaleX = 0.97f
-        panel.scaleY = 0.97f
+        panel.scaleX = CONTENT_SWITCH_START_SCALE
+        panel.scaleY = CONTENT_SWITCH_START_SCALE
         afterFirstFrame(SWITCH_WAIT_MS) {
             if (current !== t) return@afterFirstFrame
-            val duration = look.anim.durationMillis(220L)
+            val duration = look.anim.durationMillis(CONTENT_SWITCH_MS)
             if (duration <= 0L) {
                 t.end(false)
                 return@afterFirstFrame
@@ -2789,7 +3226,7 @@ class ExpandedWindow(
             a.addUpdateListener { va ->
                 val p = va.animatedValue as Float
                 panel.alpha = p
-                val s = 0.97f + 0.03f * p
+                val s = CONTENT_SWITCH_START_SCALE + CONTENT_SWITCH_SCALE_SPAN * p
                 panel.scaleX = s
                 panel.scaleY = s
             }
@@ -2811,7 +3248,7 @@ class ExpandedWindow(
             card.translationX == 0f && card.translationY == 0f && laidOutCard() != null
 
     private fun caretSettled(): Boolean =
-        isShowing && !hiding && bubbleFrame.alpha >= 0.99f && bubbleFrame.width > 0
+        isShowing && !hiding && bubbleFrame.alpha >= SHOWN_ALPHA_THRESHOLD && bubbleFrame.width > 0
 
     /**
      * Runs [action] once: on the panel's next first frame (posted) or after
@@ -2887,46 +3324,53 @@ class ExpandedWindow(
     fun flashContent() {
         flash.animate().cancel()
         (flash.parent as? ViewGroup)?.removeView(flash)
-        content.addView(flash, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        flash.alpha = 0.7f
-        flash.animate().alpha(0f).setDuration(look.anim.durationMillis(260L)).withEndAction {
+        content.addView(
+            flash,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        flash.alpha = FLASH_PEAK_ALPHA
+        flash.animate().alpha(0f).setDuration(look.anim.durationMillis(FLASH_FADE_MS)).withEndAction {
             (flash.parent as? ViewGroup)?.removeView(flash)
         }.start()
     }
 
-    /**
-     * One icon button of the floating pill; the palette is supplied by the
-     * current look and can change while this window is open.
-     */
+    /** The icon, texts and kind (TILE_*) of one dock button. */
+    private data class DockTile(val iconRes: Int, val labelRes: Int, val descRes: Int, val kind: Int)
+
     /**
      * One labeled action column of the Concept B bottom dock (icon zone + 1-word label below).
      * Close and Restart get a soft tinted circular icon badge for clear visual separation.
      */
-    private fun dockAction(
-        iconRes: Int,
-        shortLabelRes: Int,
-        descRes: Int,
-        kind: Int,
-        cornerBadge: View? = null,
-        onTap: () -> Unit
-    ): LinearLayout {
+    private fun dockAction(tile: DockTile, cornerBadge: View? = null, onTap: () -> Unit): LinearLayout {
         val rippleMask = GradientDrawable().apply {
             setColor(Color.WHITE)
-            cornerRadius = ctx.dpF(14f)
+            cornerRadius = ctx.dpF(DOCK_ACTION_CORNER_DP)
         }
         val ripple = RippleDrawable(ColorStateList.valueOf(palette.ripple), null, rippleMask)
-        val hasCircleBadge = kind == TILE_CLOSE || kind == TILE_STALLED
-        val badgeBg = if (hasCircleBadge) {
-            GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(
-                    if (kind == TILE_CLOSE) blend(palette.dock, palette.close, 0.24f)
-                    else blend(palette.dock, palette.stalled, 0.24f)
-                )
-            }
-        } else null
-        val iconSizePx = if (hasCircleBadge) ctx.dp(17) else ctx.dp(21)
-        val iconView = ImageView(ctx).apply {
+        val hasCircleBadge = tile.kind == TILE_CLOSE || tile.kind == TILE_STALLED
+        val badgeBg = dockBadgeBackground(hasCircleBadge, tile.kind)
+        val iconSizePx = if (hasCircleBadge) ctx.dp(BADGE_ICON_SIZE_DP) else ctx.dp(DOCK_ICON_SIZE_DP)
+        val iconView = buildDockIcon(tile.iconRes, tile.kind)
+        val iconZone = buildDockIconZone(iconView, iconSizePx, badgeBg, cornerBadge)
+        val labelView = buildDockLabel(tile.labelRes, tile.kind)
+        val col = buildDockColumn(tile.descRes, iconZone, labelView, ripple, onTap)
+        dockActions += DockAction(col, iconView, labelView, badgeBg, ripple, tile.kind)
+        return col
+    }
+
+    private fun dockBadgeBackground(hasCircleBadge: Boolean, kind: Int): GradientDrawable? {
+        if (!hasCircleBadge) return null
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(
+                if (kind == TILE_CLOSE) blend(palette.dock, palette.close, TILE_BADGE_TINT_FRACTION)
+                else blend(palette.dock, palette.stalled, TILE_BADGE_TINT_FRACTION)
+            )
+        }
+    }
+
+    private fun buildDockIcon(iconRes: Int, kind: Int): ImageView =
+        ImageView(ctx).apply {
             setImageResource(iconRes)
             setColorFilter(
                 when (kind) {
@@ -2938,35 +3382,59 @@ class ExpandedWindow(
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val iconZone = FrameLayout(ctx).apply {
+
+    private fun buildDockIconZone(
+        iconView: ImageView,
+        iconSizePx: Int,
+        badgeBg: GradientDrawable?,
+        cornerBadge: View?
+    ): FrameLayout =
+        FrameLayout(ctx).apply {
             if (badgeBg != null) {
                 val circle = FrameLayout(ctx).apply {
                     background = badgeBg
                     addView(iconView, FrameLayout.LayoutParams(iconSizePx, iconSizePx, Gravity.CENTER))
                 }
-                addView(circle, FrameLayout.LayoutParams(ctx.dp(28), ctx.dp(28), Gravity.CENTER))
+                addView(
+                    circle,
+                    FrameLayout.LayoutParams(
+                        ctx.dp(BADGE_CIRCLE_SIZE_DP), ctx.dp(BADGE_CIRCLE_SIZE_DP), Gravity.CENTER
+                    )
+                )
             } else {
                 addView(iconView, FrameLayout.LayoutParams(iconSizePx, iconSizePx, Gravity.CENTER))
             }
             if (cornerBadge != null) {
-                addView(cornerBadge, FrameLayout.LayoutParams(ctx.dp(13), ctx.dp(13), Gravity.TOP or Gravity.END).apply {
+                addView(cornerBadge, FrameLayout.LayoutParams(
+                    ctx.dp(CORNER_BADGE_SIZE_DP), ctx.dp(CORNER_BADGE_SIZE_DP), Gravity.TOP or Gravity.END
+                ).apply {
                     topMargin = ctx.dp(2)
-                    marginEnd = ctx.dp(5)
+                    marginEnd = ctx.dp(CORNER_BADGE_MARGIN_END_DP)
                 })
             }
         }
-        val labelView = TextView(ctx).apply {
+
+    private fun buildDockLabel(shortLabelRes: Int, kind: Int): TextView =
+        TextView(ctx).apply {
             setText(shortLabelRes)
             // Follows the font-size setting up to 1.3x; the dock's columns are fixed.
-            setCappedSpSize(10f)
+            setCappedSpSize(DOCK_LABEL_SP)
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             includeFontPadding = false
-            setTextColor(if (kind == TILE_STALLED) palette.stalled else withAlpha(palette.text, 0xD8))
+            setTextColor(if (kind == TILE_STALLED) palette.stalled else withAlpha(palette.text, MUTED_LABEL_ALPHA))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val col = LinearLayout(ctx).apply {
+
+    private fun buildDockColumn(
+        descRes: Int,
+        iconZone: FrameLayout,
+        labelView: TextView,
+        ripple: RippleDrawable,
+        onTap: () -> Unit
+    ): LinearLayout =
+        LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = ripple
@@ -2974,18 +3442,21 @@ class ExpandedWindow(
             isFocusable = true
             contentDescription = ctx.getString(descRes)
             tooltipText = contentDescription
-            addView(iconZone, LinearLayout.LayoutParams(ctx.dp(40), ctx.dp(30)))
-            addView(labelView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = ctx.dp(3)
+            addView(
+                iconZone,
+                LinearLayout.LayoutParams(ctx.dp(DOCK_ICON_ZONE_WIDTH_DP), ctx.dp(DOCK_ICON_ZONE_HEIGHT_DP))
+            )
+            addView(labelView, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = ctx.dp(DOCK_LABEL_TOP_MARGIN_DP)
             })
             setOnClickListener {
                 LookAndroid.tick(this, look)
                 onTap()
             }
         }
-        dockActions += DockAction(col, iconView, labelView, badgeBg, ripple, kind)
-        return col
-    }
+
 
     // ---- layout -------------------------------------------------------------
 
@@ -3000,12 +3471,25 @@ class ExpandedWindow(
         val rightInset = insets.right
         val bottomInset = insets.bottom
         barShape.onRight = alignRight
+        val sidebar = layoutSidebar(h, leftInset, topInset, rightInset, bottomInset)
+        // The card fills the room beside the bar, centred in its height.
+        val g = layoutCardBox(w, h, insets)
+        layoutCardFrame(g)
+        layoutDock(g, sidebar.rowTop, sidebar.rowH)
+        row.post { placeCaret() }
+    }
 
+    private data class SidebarGeom(val rowTop: Int, val rowH: Int)
+
+    @SuppressLint("RtlHardcoded")
+    private fun layoutSidebar(
+        h: Int, leftInset: Int, topInset: Int, rightInset: Int, bottomInset: Int
+    ): SidebarGeom {
         // Lab 8: the bar stands in the screen edge, centred on the handle.
         // Cap row height when tight (e.g., phone landscape or large font scale)
         // so the settings button below always stays inside the usable screen.
-        val minTop = topInset + ctx.dp(4)
-        val maxRowBottom = h - bottomInset - ctx.dp(8) - gearGap - gearSize + sideFlare.toInt()
+        val minTop = topInset + ctx.dp(SIDEBAR_TOP_PAD_DP)
+        val maxRowBottom = h - bottomInset - ctx.dp(SIDEBAR_BOTTOM_PAD_DP) - gearGap - gearSize + sideFlare.toInt()
         val maxRowH = maxOf(rowPad * 2 + plusTouchSize, maxRowBottom - minTop)
         rowList.measure(
             View.MeasureSpec.makeMeasureSpec(sideBarW, View.MeasureSpec.EXACTLY),
@@ -3015,25 +3499,44 @@ class ExpandedWindow(
         val capped = naturalRowH > maxRowH
         row.clipChildren = capped
         val rowH = minOf(naturalRowH, maxRowH)
-        val desiredScrollH = if (capped) maxOf(plusTouchSize, maxRowH - rowPad * 2) else FrameLayout.LayoutParams.WRAP_CONTENT
-        (rowScroll.layoutParams as FrameLayout.LayoutParams).let { slp ->
-            if (slp.height != desiredScrollH) {
-                slp.height = desiredScrollH
-                rowScroll.layoutParams = slp
-            }
-        }
+        val desiredScrollH = if (capped) maxOf(
+            plusTouchSize, maxRowH - rowPad * 2
+        ) else FrameLayout.LayoutParams.WRAP_CONTENT
+        updateRowScrollHeight(desiredScrollH)
         val maxTop = maxRowBottom - rowH
         val anchor = if (anchorY > 0) anchorY else h / 2
         val rowTop = (anchor - rowH / 2).coerceIn(minTop, maxOf(minTop, maxTop))
         val edgeGravity = Gravity.TOP or (if (alignRight) Gravity.RIGHT else Gravity.LEFT)
+        val geom = SidebarGeom(rowTop, rowH)
+        placeSidebarRow(geom, capped, edgeGravity, leftInset, rightInset)
+        placeSidebarDrop(bottomInset, h)
+        placeSidebarGear(rowTop, rowH, edgeGravity, leftInset, rightInset)
+        return geom
+    }
+
+    private fun updateRowScrollHeight(desiredScrollH: Int) {
+        (rowScroll.layoutParams as FrameLayout.LayoutParams).let { slp ->
+            if (slp.height == desiredScrollH) return
+            slp.height = desiredScrollH
+            rowScroll.layoutParams = slp
+        }
+    }
+
+    @SuppressLint("RtlHardcoded")
+    private fun placeSidebarRow(
+        geom: SidebarGeom, capped: Boolean, edgeGravity: Int, leftInset: Int, rightInset: Int
+    ) {
         (row.layoutParams as FrameLayout.LayoutParams).apply {
-            height = if (capped) rowH else FrameLayout.LayoutParams.WRAP_CONTENT
+            height = if (capped) geom.rowH else FrameLayout.LayoutParams.WRAP_CONTENT
             gravity = edgeGravity
-            topMargin = rowTop
+            topMargin = geom.rowTop
             leftMargin = if (alignRight) 0 else leftInset
             rightMargin = if (alignRight) rightInset else 0
             row.layoutParams = this
         }
+    }
+
+    private fun placeSidebarDrop(bottomInset: Int, h: Int) {
         (drop.layoutParams as FrameLayout.LayoutParams).apply {
             val dropH = drop.applyBottomInset(bottomInset, h)
             if (height != dropH || bottomMargin != 0) {
@@ -3042,6 +3545,12 @@ class ExpandedWindow(
                 drop.layoutParams = this
             }
         }
+    }
+
+    @SuppressLint("RtlHardcoded")
+    private fun placeSidebarGear(
+        rowTop: Int, rowH: Int, edgeGravity: Int, leftInset: Int, rightInset: Int
+    ) {
         val gearInset = (sideBarW - gearSize) / 2
         val gearVisualOffset = (gearSize - gearVisualSize) / 2
         (gear.layoutParams as FrameLayout.LayoutParams).apply {
@@ -3051,177 +3560,250 @@ class ExpandedWindow(
             rightMargin = if (alignRight) rightInset + gearInset else 0
             gear.layoutParams = this
         }
+    }
 
-        // The card fills the room beside the bar, centred in its height.
-        val leftLimit = leftInset
-        val rightLimit = w - rightInset
+    private data class CardLayout(
+        val left: Int, val top: Int, val width: Int, val height: Int,
+        val hasPill: Boolean, val leftLimit: Int, val rightLimit: Int
+    )
+
+    private data class CardSize(val width: Int, val height: Int, val pillSpace: Int, val hasPill: Boolean)
+
+    @SuppressLint("RtlHardcoded")
+    private fun layoutCardBox(w: Int, h: Int, insets: Rect): CardLayout {
+        val leftLimit = insets.left
+        val rightLimit = w - insets.right
+        val topInset = insets.top
+        val bottomInset = insets.bottom
         val usableW = maxOf(1, rightLimit - leftLimit)
-        val cardTopMin = topInset + ctx.dp(8)
+        val cardTopMin = topInset + ctx.dp(CARD_EDGE_MARGIN_DP)
         val areaW = maxOf(1, usableW - side - sideBarW - panelGap)
-        val areaH = (h - bottomInset - ctx.dp(8)) - cardTopMin
+        val areaH = (h - bottomInset - ctx.dp(CARD_EDGE_MARGIN_DP)) - cardTopMin
         val spec = contentSpec
-        val cardW: Int
-        val cardH: Int
         val scale = activePanelSize.fraction
         val maxW = maxOf(1, (areaW * scale).toInt())
-        // Only app panels reserve space for the bottom dock (not the picker, even while dock fades out).
-        val hasPill = spec != null
-        val pillSpace = if (hasPill) barH + pillGap else 0
-        if (spec == null) {
-            cardW = minOf(maxW, ctx.dp(600))
-            cardH = maxOf(1, (areaH * scale).toInt())
-        } else {
-            val maxH = maxOf(1, ((areaH - pillSpace) * scale).toInt())
-            val rect = VideoLayout.fit(spec, maxW, maxH, rotateVideo && h > w)
-            // Rotate the child, not just its texture: FrameLayout delivers inverse-mapped
-            // pointers (including multitouch) before AppPanelView scales to display pixels.
-            panel.rotation = if (rect.turned) 90f else 0f
-            if (panel.parent === content) {
-                val lp = panel.layoutParams as FrameLayout.LayoutParams
-                if (lp.width != rect.childWidth || lp.height != rect.childHeight || lp.gravity != Gravity.CENTER) {
-                    lp.width = rect.childWidth
-                    lp.height = rect.childHeight
-                    lp.gravity = Gravity.CENTER
-                    panel.layoutParams = lp
-                }
-            }
-            cardW = rect.width
-            cardH = rect.height
-            (content.layoutParams as LinearLayout.LayoutParams).apply {
-                width = rect.width
-                height = rect.height
-                weight = 0f
-                gravity = Gravity.CENTER_HORIZONTAL
-                content.layoutParams = this
-            }
-        }
-        if (spec == null) {
-            (content.layoutParams as LinearLayout.LayoutParams).apply {
-                width = LinearLayout.LayoutParams.MATCH_PARENT
-                height = 0
-                weight = 1f
-                content.layoutParams = this
-            }
-        }
-        val groupH = cardH + pillSpace
+        val size = layoutCardContent(spec, maxW, areaH, scale, rotateVideo && h > w)
+        val groupH = size.height + size.pillSpace
         val cardTop = cardTopMin + (areaH - groupH).coerceAtLeast(0) / 2
         // N1: panel sits exactly panelGap (8 dp) from the sidebar on either edge;
         // `side` only pads the opposite outer screen edge.
-        val cardLeft = if (alignRight) rightLimit - sideBarW - panelGap - cardW else leftLimit + sideBarW + panelGap
+        val cardLeft = if (alignRight) rightLimit - sideBarW - panelGap - size.width
+        else leftLimit + sideBarW + panelGap
         (card.layoutParams as FrameLayout.LayoutParams).apply {
-            width = cardW
-            height = cardH
+            width = size.width
+            height = size.height
             leftMargin = cardLeft
             topMargin = cardTop
             gravity = Gravity.TOP or Gravity.LEFT
             card.layoutParams = this
         }
+        return CardLayout(cardLeft, cardTop, size.width, size.height, size.hasPill, leftLimit, rightLimit)
+    }
+
+    private fun layoutCardContent(
+        spec: DisplaySpec?, maxW: Int, areaH: Int, scale: Float, isTall: Boolean
+    ): CardSize {
+        val hasPill = spec != null
+        val pillSpace = if (hasPill) barH + pillGap else 0
+        return if (spec == null) layoutPickerCard(maxW, areaH, scale, pillSpace)
+        else layoutAppCard(spec, maxW, maxOf(1, ((areaH - pillSpace) * scale).toInt()), pillSpace, isTall)
+    }
+
+    private fun layoutPickerCard(maxW: Int, areaH: Int, scale: Float, pillSpace: Int): CardSize {
+        val cardW = minOf(maxW, ctx.dp(CARD_MAX_WIDTH_DP))
+        val cardH = maxOf(1, (areaH * scale).toInt())
+        (content.layoutParams as LinearLayout.LayoutParams).apply {
+            width = LinearLayout.LayoutParams.MATCH_PARENT
+            height = 0
+            weight = 1f
+            content.layoutParams = this
+        }
+        return CardSize(cardW, cardH, pillSpace, false)
+    }
+
+    private fun layoutAppCard(
+        spec: DisplaySpec, maxW: Int, maxH: Int, pillSpace: Int, isTall: Boolean
+    ): CardSize {
+        val rect = VideoLayout.fit(spec, maxW, maxH, isTall)
+        // Rotate the child, not just its texture: FrameLayout delivers inverse-mapped
+        // pointers (including multitouch) before AppPanelView scales to display pixels.
+        panel.rotation = if (rect.turned) PANEL_ROTATED_DEGREES else 0f
+        if (panel.parent === content) {
+            val lp = panel.layoutParams as FrameLayout.LayoutParams
+            if (lp.width != rect.childWidth || lp.height != rect.childHeight || lp.gravity != Gravity.CENTER) {
+                lp.width = rect.childWidth
+                lp.height = rect.childHeight
+                lp.gravity = Gravity.CENTER
+                panel.layoutParams = lp
+            }
+        }
+        val cardW = rect.width
+        val cardH = rect.height
+        (content.layoutParams as LinearLayout.LayoutParams).apply {
+            width = rect.width
+            height = rect.height
+            weight = 0f
+            gravity = Gravity.CENTER_HORIZONTAL
+            content.layoutParams = this
+        }
+        return CardSize(cardW, cardH, pillSpace, true)
+    }
+
+    @SuppressLint("RtlHardcoded")
+    private fun layoutCardFrame(g: CardLayout) {
         // Lab: every transition scales the card from its top-left corner (see CardMorph).
         card.pivotX = 0f
         card.pivotY = 0f
         val pad = bubbleFrame.padPx
-        val frameLeft = if (alignRight) cardLeft - pad else cardLeft - panelGap - pad
-        val frameTop = cardTop - pad
+        val frameLeft = if (alignRight) g.left - pad else g.left - panelGap - pad
+        val frameTop = g.top - pad
         (bubbleFrame.layoutParams as FrameLayout.LayoutParams).apply {
-            width = cardW + panelGap + 2 * pad
-            height = cardH + 2 * pad
+            width = g.width + panelGap + 2 * pad
+            height = g.height + 2 * pad
             leftMargin = frameLeft
             topMargin = frameTop
             gravity = Gravity.TOP or Gravity.LEFT
             bubbleFrame.layoutParams = this
         }
-        bubbleFrame.pivotX = (cardLeft - frameLeft).toFloat()
-        bubbleFrame.pivotY = (cardTop - frameTop).toFloat()
-        bubbleFrame.configure(
-            cardWidth = cardW,
-            cardHeight = cardH,
+        bubbleFrame.pivotX = (g.left - frameLeft).toFloat()
+        bubbleFrame.pivotY = (g.top - frameTop).toFloat()
+        bubbleFrame.configure(FrameConfig(
+            cardWidth = g.width,
+            cardHeight = g.height,
             tipLength = panelGap,
             alignRight = alignRight,
             cornerRadiusPx = if (morphSpring == null && morphCalm == null && !zooming) cardRadius else card.radius,
             showTip = selected != null && morphCalm == null && morphSpring == null
-        )
+        ))
+    }
+
+    private data class DockGeometry(
+        val visibleCols: List<View>,
+        val dividerSpace: Int,
+        val itemsPad: Int,
+        val hPad: Int,
+        val freePillStart: Int,
+        val freePillEnd: Int,
+        val maxPillWidth: Int,
+        val scaleCol: Float
+    )
+
+    private fun layoutDock(g: CardLayout, rowTop: Int, rowH: Int) {
+        applyDockLayout(g, computeDockGeometry(g, rowTop, rowH))
+    }
+
+    private fun columnBaseW(col: View): Int = when (col) {
+        awakeSwitch -> ctx.dp(AWAKE_COL_WIDTH_DP)
+        closeBtn -> dockCloseColW
+        else -> dockColW
+    }
+
+    private fun minColumnW(col: View): Int = minOf(
+        ctx.dp(DOCK_MIN_COL_WIDTH_DP),
+        if (col == awakeSwitch) ctx.dp(AWAKE_COL_WIDTH_DP) else if (col == closeBtn) dockCloseColW else dockColW
+    )
+
+    private fun computeDockGeometry(g: CardLayout, rowTop: Int, rowH: Int): DockGeometry {
         // Narrow phones (< 399 dp): the wider columns give up their extra width first; below
         // 48 dp per column the dock scrolls rather than shrinking its touch targets.
-        val visibleCols = listOf(restartBtn, fullScreenBtn, backgroundBtn, awakeSwitch, screenshotBtn, appBtn, closeBtn)
-            .filter { it.isVisible }
-        val dividerSpace = ctx.dp(9) * dockDividers.size
+        val visibleCols: List<View> = listOf(
+            restartBtn, fullScreenBtn, backgroundBtn, awakeSwitch, screenshotBtn, appBtn, closeBtn
+        ).filter { it.isVisible }
+        val dividerSpace = ctx.dp(DOCK_DIVIDER_SPACE_DP) * dockDividers.size
         // The columns are sized against the STANDARD side padding (as before 1.6.4);
         // DockFit below may then give that padding up on narrow phones.
         val itemsPad = manageItems.paddingLeft + manageItems.paddingRight
         val hPad = 2 * dockBarPad + itemsPad
-        val naturalColsW = visibleCols.sumOf { col ->
-            when (col) {
-                awakeSwitch -> ctx.dp(50)
-                closeBtn -> dockCloseColW
-                else -> dockColW
-            }
-        }
+        val naturalColsW = visibleCols.sumOf { col -> columnBaseW(col) }
         // 1.7.0: the bar stays beside the sidebar's column, except when it does not fit
         // there (a 360 dp phone, a large display or text size: Close was cut off) and the
         // column stands higher or lower than the bar - then it may use the whole width.
-        val pillTop = cardTop + cardH + pillGap
+        val pillTop = g.top + g.height + pillGap
         val columnBottom = rowTop + rowH - sideFlare.toInt() + gearGap + gearSize
-        val clearOfColumn = pillTop >= columnBottom + ctx.dp(4) || pillTop + barH <= rowTop - ctx.dp(4)
-        val narrowW = rightLimit - leftLimit - side - sideBarW - panelGap
+        val clearOfColumn = pillTop >= columnBottom + ctx.dp(DOCK_CLEAR_GAP_DP) ||
+            pillTop + barH <= rowTop - ctx.dp(DOCK_CLEAR_GAP_DP)
+        val narrowW = g.rightLimit - g.leftLimit - side - sideBarW - panelGap
         // The least the bar needs: every column at the 48 dp floor and DockFit's tight padding.
-        val leastW = visibleCols.sumOf { col ->
-            minOf(ctx.dp(48), if (col == awakeSwitch) ctx.dp(50) else if (col == closeBtn) dockCloseColW else dockColW)
-        } + dividerSpace + itemsPad + 2 * ctx.dp(2)
-        val wide = hasPill && clearOfColumn && leastW > narrowW
-        val freePillStart = if (alignRight || wide) leftLimit + side else leftLimit + sideBarW + panelGap
-        val freePillEnd = if (alignRight && !wide) rightLimit - sideBarW - panelGap else rightLimit - side
+        val leastW = visibleCols.sumOf { col -> minColumnW(col) } + dividerSpace + itemsPad + 2 * ctx.dp(2)
+        val wide = g.hasPill && clearOfColumn && leastW > narrowW
+        val freePillStart = if (alignRight || wide) g.leftLimit + side else g.leftLimit + sideBarW + panelGap
+        val freePillEnd = if (alignRight && !wide) g.rightLimit - sideBarW - panelGap else g.rightLimit - side
         val maxPillWidth = maxOf(1, freePillEnd - freePillStart)
         val availForCols = (maxPillWidth - hPad - dividerSpace).coerceAtLeast(1)
         val scaleCol = if (naturalColsW > availForCols) availForCols.toFloat() / naturalColsW else 1f
-        // Columns never go below the 48 dp touch-target size: when they still do not
-        // fit, the dock (a HorizontalScrollView with fading edges) scrolls instead.
-        val minColW = ctx.dp(48)
-        var colsW = 0
-        visibleCols.forEach { col ->
-            val baseW = when (col) {
-                awakeSwitch -> ctx.dp(50)
-                closeBtn -> dockCloseColW
-                else -> dockColW
-            }
-            val targetW = if (scaleCol < 1f) maxOf(minOf(baseW, minColW), (baseW * scaleCol).toInt()) else baseW
-            colsW += targetW
-            (col.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-                if (lp.width != targetW) {
-                    lp.width = targetW
-                    col.layoutParams = lp
-                }
-            }
-        }
-        val sidePad = DockFit.sidePadding(colsW + dividerSpace + itemsPad, maxPillWidth, dockBarPad, ctx.dp(2))
-        if (manageBar.paddingLeft != sidePad) manageBar.setPadding(sidePad, 0, sidePad, 0)
-        manageBar.measure(
-            View.MeasureSpec.makeMeasureSpec(maxPillWidth, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(barH, View.MeasureSpec.EXACTLY)
+        return DockGeometry(
+            visibleCols, dividerSpace, itemsPad, hPad, freePillStart, freePillEnd, maxPillWidth, scaleCol
         )
-        if (hasPill) {
-            (manageBar.layoutParams as FrameLayout.LayoutParams).apply {
-                width = manageBar.measuredWidth.coerceAtMost(maxPillWidth)
-                height = barH
-                gravity = Gravity.TOP or Gravity.LEFT
-                leftMargin = (cardLeft + (cardW - width) / 2).coerceIn(
-                    freePillStart,
-                    maxOf(freePillStart, freePillEnd - width)
-                )
-                topMargin = cardTop + cardH + pillGap
-                manageBar.layoutParams = this
-            }
-        }
-        row.post { placeCaret() }
     }
 
+    private fun applyDockLayout(g: CardLayout, span: DockGeometry) {
+        val minColW = ctx.dp(DOCK_MIN_COL_WIDTH_DP)
+        var colsW = 0
+        span.visibleCols.forEach { col ->
+            val baseW = columnBaseW(col)
+            val targetW = if (span.scaleCol < 1f) maxOf(minOf(baseW, minColW), (baseW * span.scaleCol).toInt())
+            else baseW
+            colsW += targetW
+            updateDockColumnWidth(col, targetW)
+        }
+        val sidePad = DockFit.sidePadding(
+            colsW + span.dividerSpace + span.itemsPad, span.maxPillWidth, dockBarPad, ctx.dp(2)
+        )
+        if (manageBar.paddingLeft != sidePad) manageBar.setPadding(sidePad, 0, sidePad, 0)
+        manageBar.measure(
+            View.MeasureSpec.makeMeasureSpec(span.maxPillWidth, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(barH, View.MeasureSpec.EXACTLY)
+        )
+        if (g.hasPill) placeManageBar(g, span)
+    }
+
+    private fun updateDockColumnWidth(col: View, targetW: Int) {
+        val lp = col.layoutParams as? LinearLayout.LayoutParams
+        if (lp != null && lp.width != targetW) {
+            lp.width = targetW
+            col.layoutParams = lp
+        }
+    }
+
+    @SuppressLint("RtlHardcoded")
+    private fun placeManageBar(g: CardLayout, span: DockGeometry) {
+        (manageBar.layoutParams as FrameLayout.LayoutParams).apply {
+            width = manageBar.measuredWidth.coerceAtMost(span.maxPillWidth)
+            height = barH
+            gravity = Gravity.TOP or Gravity.LEFT
+            leftMargin = (g.left + (g.width - width) / 2).coerceIn(
+                span.freePillStart,
+                maxOf(span.freePillStart, span.freePillEnd - width)
+            )
+            topMargin = g.top + g.height + pillGap
+            manageBar.layoutParams = this
+        }
+    }
+
+    private fun rectHorizontalMoved(l: Int, r: Int, ol: Int, or: Int): Boolean = l != ol || r != or
+
+    private fun rectVerticalMoved(t: Int, b: Int, ot: Int, ob: Int): Boolean = t != ot || b != ob
+
     private fun placeCaret() {
-        val item = rowItems[selected] ?: return
-        if (item.height == 0 || bubbleFrame.height == 0) return
-        val targetLocalY = bubbleFrame.clampTipY((itemCentreY(item) - bubbleFrame.top).toFloat())
+        val targetLocalY = caretTargetLocalY() ?: return
         val animate = animateCaretNext
         animateCaretNext = false
-        if (tipAnim?.isRunning == true && targetLocalY == tipTargetY) return
-        if (targetLocalY == bubbleFrame.tipY && !animate) return
+        if (caretHeld(targetLocalY, animate)) return
+        applyCaretTarget(targetLocalY, animate)
+    }
+
+    private fun caretTargetLocalY(): Float? {
+        val item = rowItems[selected]
+        if (item == null || item.height == 0 || bubbleFrame.height == 0) return null
+        return bubbleFrame.clampTipY((itemCentreY(item) - bubbleFrame.top).toFloat())
+    }
+
+    private fun caretHeld(targetLocalY: Float, animate: Boolean): Boolean {
+        if (tipAnim?.isRunning == true && targetLocalY == tipTargetY) return true
+        return targetLocalY == bubbleFrame.tipY && !animate
+    }
+
+    private fun applyCaretTarget(targetLocalY: Float, animate: Boolean) {
         val startY = if (bubbleFrame.tipY > 0f) bubbleFrame.tipY else targetLocalY
         tipAnim?.cancel()
         tipAnim = null
@@ -3239,7 +3821,13 @@ class ExpandedWindow(
 
     private fun systemInsets(): Rect {
         if (hasWindowInsets) return Rect(insetLeft, insetTop, insetRight, insetBottom)
-        val wi = root.rootWindowInsets ?: return Rect(0, ctx.dp(32), 0, ctx.dp(24))
+        return systemInsetsFrom(root.rootWindowInsets)
+    }
+
+    private fun systemInsetsFrom(wi: android.view.WindowInsets?): Rect {
+        if (wi == null) return Rect(
+            0, ctx.dp(INSET_TOP_DEFAULT_DP), 0, ctx.dp(INSET_BOTTOM_DEFAULT_DP)
+        )
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val i = wi.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             Rect(i.left, i.top, i.right, i.bottom)
@@ -3248,6 +3836,7 @@ class ExpandedWindow(
             Rect(wi.stableInsetLeft, wi.stableInsetTop, wi.stableInsetRight, wi.stableInsetBottom)
         }
     }
+
 
     // ---- row items ------------------------------------------------------------
 
@@ -3299,7 +3888,7 @@ class ExpandedWindow(
             addView(ImageView(ctx).apply {
                 setImageResource(R.drawable.ic_add)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, FrameLayout.LayoutParams(ctx.dp(22), ctx.dp(22), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(ctx.dp(PLUS_GLYPH_SIZE_DP), ctx.dp(PLUS_GLYPH_SIZE_DP), Gravity.CENTER))
             stylePlus(this)
             setOnClickListener {
                 LookAndroid.tick(this, look)
@@ -3379,7 +3968,7 @@ class ExpandedWindow(
         return true
     }
 
-    private fun attachDrag(v: View, key: String) {
+    private class TouchState {
         var downX = 0f
         var downY = 0f
         var dragging = false
@@ -3390,9 +3979,14 @@ class ExpandedWindow(
         var home = 0
         // 1.6.7: holding an app opens its menu; moving first is a drag as before.
         var longPressed = false
-        val longPress = Runnable {
-            if (dragging) return@Runnable
-            longPressed = true
+        lateinit var longPress: Runnable
+    }
+
+    private fun attachDrag(v: View, key: String) {
+        val st = TouchState()
+        st.longPress = Runnable {
+            if (st.dragging) return@Runnable
+            st.longPressed = true
             v.parent?.requestDisallowInterceptTouchEvent(true)
             LookAndroid.tick(v, look)
             listener.onRowLongPress(key)
@@ -3405,87 +3999,100 @@ class ExpandedWindow(
         }
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY
-                    dragging = false; captured = false
-                    longPressed = false
-                    v.removeCallbacks(longPress)
-                    v.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    if (longPressed) return@setOnTouchListener true
-                    val dx = e.rawX - downX
-                    val dy = e.rawY - downY
-                    val scrollable = rowScroll.canScrollVertically(1) || rowScroll.canScrollVertically(-1)
-                    val shouldStartDrag = if (scrollable) {
-                        kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > kotlin.math.abs(dy)
-                    } else {
-                        hypot(dx, dy) > slop
-                    }
-                    if (!dragging && shouldStartDrag) {
-                        dragging = true
-                        v.removeCallbacks(longPress)
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
-                        val loc = IntArray(2)
-                        v.getLocationOnScreen(loc)
-                        base = PointF(loc[0] - v.translationX + v.width / 2f, loc[1] - v.translationY + v.height / 2f)
-                        beginRowDrag(v)
-                        home = rowApps().indexOf(key)
-                        slot = home
-                    }
-                    if (dragging) {
-                        val t = drop.targetCentre()
-                        val cap = t != null && Magnet.isCaptured(e.rawX, e.rawY, t.x, t.y, magnetRadius)
-                        if (cap != captured) {
-                            captured = cap
-                            drop.magnetized = cap
-                        }
-                        val targetView: View = dragMirror ?: v
-                        if (captured && t != null) {
-                            targetView.translationX = t.x - base.x
-                            targetView.translationY = t.y - base.y
-                        } else {
-                            targetView.translationX = dx
-                            targetView.translationY = dy
-                        }
-                        // Over the bar it takes a new place; away from it the row closes up again.
-                        val overBar = !captured && kotlin.math.abs(dx) < sideBarW
-                        val to = if (overBar && home >= 0) BubbleRow.slotFor(
-                            rowHeights(), rowApps(), key, v.top + v.height / 2f + dy, rowGap, slot
-                        ) else home
-                        if (to != slot) {
-                            slot = to
-                            LookAndroid.tick(v, look)
-                            previewRowMove(key, slot)
-                        }
-                    }
-                }
-
-                MotionEvent.ACTION_UP -> {
-                    v.removeCallbacks(longPress)
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
-                    if (longPressed) return@setOnTouchListener true
-                    if (!dragging) {
-                        v.performClick()
-                    } else {
-                        // Putting the views in a new order cancels this touch: it is over already.
-                        dragging = false
-                        endRowDrag(v, key, captured, if (slot != home) slot else null)
-                    }
-                }
-
-                MotionEvent.ACTION_CANCEL -> {
-                    v.removeCallbacks(longPress)
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
-                    if (dragging) {
-                        dragging = false
-                        if (slot != home) previewRowMove(key, home)
-                        endRowDrag(v, key, false, null)
-                    }
-                }
+                MotionEvent.ACTION_DOWN -> onRowTouchDown(v, e, st)
+                MotionEvent.ACTION_MOVE -> return@setOnTouchListener onRowTouchMove(v, key, e, st)
+                MotionEvent.ACTION_UP -> return@setOnTouchListener onRowTouchUp(v, key, st)
+                MotionEvent.ACTION_CANCEL -> onRowTouchCancel(v, key, st)
             }
             true
+        }
+    }
+
+    private fun onRowTouchDown(v: View, e: MotionEvent, st: TouchState) {
+        st.downX = e.rawX; st.downY = e.rawY
+        st.dragging = false; st.captured = false
+        st.longPressed = false
+        v.removeCallbacks(st.longPress)
+        v.postDelayed(st.longPress, ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
+    private fun onRowTouchMove(v: View, key: String, e: MotionEvent, st: TouchState): Boolean {
+        if (st.longPressed) return true
+        val dx = e.rawX - st.downX
+        val dy = e.rawY - st.downY
+        val scrollable = rowScroll.canScrollVertically(1) || rowScroll.canScrollVertically(-1)
+        val shouldStartDrag = if (scrollable) {
+            kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > kotlin.math.abs(dy)
+        } else {
+            hypot(dx, dy) > slop
+        }
+        if (!st.dragging && shouldStartDrag) startRowDrag(v, key, st)
+        if (st.dragging) moveRowDrag(v, key, e, st)
+        return true
+    }
+
+    private fun startRowDrag(v: View, key: String, st: TouchState) {
+        st.dragging = true
+        v.removeCallbacks(st.longPress)
+        v.parent?.requestDisallowInterceptTouchEvent(true)
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        st.base = PointF(loc[0] - v.translationX + v.width / 2f, loc[1] - v.translationY + v.height / 2f)
+        beginRowDrag(v)
+        st.home = rowApps().indexOf(key)
+        st.slot = st.home
+    }
+
+    private fun moveRowDrag(v: View, key: String, e: MotionEvent, st: TouchState) {
+        val dx = e.rawX - st.downX
+        val dy = e.rawY - st.downY
+        val t = drop.targetCentre()
+        val cap = t != null && Magnet.isCaptured(e.rawX, e.rawY, t.x, t.y, magnetRadius)
+        if (cap != st.captured) {
+            st.captured = cap
+            drop.magnetized = cap
+        }
+        val targetView: View = dragMirror ?: v
+        if (st.captured && t != null) {
+            targetView.translationX = t.x - st.base.x
+            targetView.translationY = t.y - st.base.y
+        } else {
+            targetView.translationX = dx
+            targetView.translationY = dy
+        }
+        // Over the bar it takes a new place; away from it the row closes up again.
+        val overBar = !st.captured && kotlin.math.abs(dx) < sideBarW
+        val to = if (overBar && st.home >= 0) BubbleRow.slotFor(
+            rowHeights(), rowApps(), key, v.top + v.height / 2f + dy, rowGap, st.slot
+        ) else st.home
+        if (to != st.slot) {
+            st.slot = to
+            LookAndroid.tick(v, look)
+            previewRowMove(key, st.slot)
+        }
+    }
+
+    private fun onRowTouchUp(v: View, key: String, st: TouchState): Boolean {
+        v.removeCallbacks(st.longPress)
+        v.parent?.requestDisallowInterceptTouchEvent(false)
+        if (st.longPressed) return true
+        if (!st.dragging) {
+            v.performClick()
+        } else {
+            // Putting the views in a new order cancels this touch: it is over already.
+            st.dragging = false
+            endRowDrag(v, key, st.captured, if (st.slot != st.home) st.slot else null)
+        }
+        return true
+    }
+
+    private fun onRowTouchCancel(v: View, key: String, st: TouchState) {
+        v.removeCallbacks(st.longPress)
+        v.parent?.requestDisallowInterceptTouchEvent(false)
+        if (st.dragging) {
+            st.dragging = false
+            if (st.slot != st.home) previewRowMove(key, st.home)
+            endRowDrag(v, key, false, null)
         }
     }
 
@@ -3534,7 +4141,7 @@ class ExpandedWindow(
                 root.getLocationOnScreen(rLoc)
                 val mirror = ImageView(ctx).apply {
                     setImageBitmap(bmp)
-                    elevation = ctx.dpF(12f)
+                    elevation = ctx.dpF(DRAG_MIRROR_ELEVATION_DP)
                 }
                 @SuppressLint("RtlHardcoded")
                 val lp = FrameLayout.LayoutParams(v.width, v.height, Gravity.TOP or Gravity.LEFT).apply {
@@ -3547,14 +4154,14 @@ class ExpandedWindow(
                 dragHiddenView = v
                 v.visibility = View.INVISIBLE
             } catch (_: Throwable) {
-                v.elevation = ctx.dpF(12f)
+                v.elevation = ctx.dpF(DRAG_MIRROR_ELEVATION_DP)
             }
         } else {
-            v.elevation = ctx.dpF(12f)
+            v.elevation = ctx.dpF(DRAG_MIRROR_ELEVATION_DP)
         }
-        card.animate().alpha(0f).setDuration(look.anim.durationMillis(120L)).start()
-        bubbleFrame.animate().alpha(0f).setDuration(look.anim.durationMillis(120L)).start()
-        manageBar.animate().alpha(0f).setDuration(look.anim.durationMillis(120L)).start()
+        card.animate().alpha(0f).setDuration(look.anim.durationMillis(DRAG_CHROME_FADE_MS)).start()
+        bubbleFrame.animate().alpha(0f).setDuration(look.anim.durationMillis(DRAG_CHROME_FADE_MS)).start()
+        manageBar.animate().alpha(0f).setDuration(look.anim.durationMillis(DRAG_CHROME_FADE_MS)).start()
         drop.setMode(turnOff = false)
         drop.appear()
     }
@@ -3564,25 +4171,10 @@ class ExpandedWindow(
         cancelDragSprings()
         drop.disappear()
         if (captured) {
-            clearDragMirror()
-            // 1.6.7: the app is on its way out. Its row icon stays hidden, or it popped back
-            // into its slot until the close-out shrank it. Shown again when it is still in
-            // the row later (the drop was refused, or the move failed).
-            v.animate().cancel()
-            v.alpha = 0f
-            root.postDelayed({
-                if (rowItems[key] === v && !closingOut && !hiding && v.alpha < 1f) {
-                    v.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
-                }
-            }, DROP_ICON_RESTORE_MS)
-            listener.onRowDropped(key)
+            finishCapturedDrop(v, key)
             return
         }
-        if (!inBar) {
-            manageBar.animate().alpha(1f).setDuration(look.anim.durationMillis(120L)).start()
-            card.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
-            bubbleFrame.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
-        }
+        restoreDragChrome()
         val targetView: View = dragMirror ?: v
         // The lifted picture hangs in the window and lands on the new slot; the view itself
         // is in that slot already, so without a picture it starts that much further back.
@@ -3591,31 +4183,70 @@ class ExpandedWindow(
             val shift = commitRowMove(key, slot).toFloat()
             if (targetView === v) v.translationY -= shift else landing = shift
         }
+        settleEndedDrag(v, targetView, landing)
+    }
+
+    private fun finishCapturedDrop(v: View, key: String) {
+        clearDragMirror()
+        // 1.6.7: the app is on its way out. Its row icon stays hidden, or it popped back
+        // into its slot until the close-out shrank it. Shown again when it is still in
+        // the row later (the drop was refused, or the move failed).
+        v.animate().cancel()
+        v.alpha = 0f
+        root.postDelayed({
+            if (rowStillWaitingFor(v, key)) restoreDroppedIcon(v)
+        }, DROP_ICON_RESTORE_MS)
+        listener.onRowDropped(key)
+    }
+
+    private fun rowStillWaitingFor(v: View, key: String): Boolean {
+        val sameView = rowItems[key] === v
+        if (!sameView || closingOut || hiding) return false
+        return v.alpha < 1f
+    }
+
+    private fun restoreDroppedIcon(v: View) {
+        v.animate().alpha(1f).setDuration(look.anim.durationMillis(DROP_ICON_FADE_MS)).start()
+    }
+
+    private fun restoreDragChrome() {
+        if (inBar) return
+        manageBar.animate().alpha(1f).setDuration(look.anim.durationMillis(DRAG_RESTORE_DOCK_MS)).start()
+        card.animate().alpha(1f).setDuration(look.anim.durationMillis(DRAG_RESTORE_CARD_MS)).start()
+        bubbleFrame.animate().alpha(1f).setDuration(look.anim.durationMillis(DRAG_RESTORE_CARD_MS)).start()
+    }
+
+    private fun settleEndedDrag(v: View, targetView: View, landing: Float) {
         if (animationsDisabled()) {
             v.translationX = 0f
             v.translationY = 0f
-            v.elevation = ctx.dpF(4f)
+            v.elevation = ctx.dpF(ROW_ITEM_ELEVATION_DP)
             clearDragMirror()
         } else {
-            var remaining = 2
-            listOf(DynamicAnimation.TRANSLATION_X, DynamicAnimation.TRANSLATION_Y).forEach { prop ->
-                val end = if (prop === DynamicAnimation.TRANSLATION_Y) landing else 0f
-                val springAnim = SpringAnimation(targetView, prop, end).apply {
-                    spring.stiffness = look.anim.scaleSpringStiffness(SpringForce.STIFFNESS_MEDIUM)
-                    spring.dampingRatio = SpringForce.DAMPING_RATIO_LOW_BOUNCY
-                }
-                dragSprings += springAnim
-                springAnim.addEndListener { anim, _, _, _ ->
-                    dragSprings.remove(anim)
-                    if (--remaining <= 0) {
-                        v.elevation = ctx.dpF(4f)
-                        clearDragMirror()
-                    }
-                }
-                springAnim.start()
-            }
+            startDragSprings(v, targetView, landing)
         }
     }
+
+    private fun startDragSprings(v: View, targetView: View, landing: Float) {
+        var remaining = 2
+        listOf(DynamicAnimation.TRANSLATION_X, DynamicAnimation.TRANSLATION_Y).forEach { prop ->
+            val end = if (prop === DynamicAnimation.TRANSLATION_Y) landing else 0f
+            val springAnim = SpringAnimation(targetView, prop, end).apply {
+                spring.stiffness = look.anim.scaleSpringStiffness(SpringForce.STIFFNESS_MEDIUM)
+                spring.dampingRatio = SpringForce.DAMPING_RATIO_LOW_BOUNCY
+            }
+            dragSprings += springAnim
+            springAnim.addEndListener { anim, _, _, _ ->
+                dragSprings.remove(anim)
+                if (--remaining <= 0) {
+                    v.elevation = ctx.dpF(ROW_ITEM_ELEVATION_DP)
+                    clearDragMirror()
+                }
+            }
+            springAnim.start()
+        }
+    }
+
 
     companion object {
         const val PLUS = BubbleRow.PLUS

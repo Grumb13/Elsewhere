@@ -11,15 +11,10 @@ class AutoOrientationPolicyTest {
 
     private fun started(
         policy: AutoOrientationPolicy,
-        pkg: String = "com.example.notes",
-        displayId: Int = 7,
-        game: Boolean = false,
-        manual: Boolean? = null,
-        baseline: Boolean = false,
-        current: Boolean = false,
+        request: WatchRequest = WatchRequest("com.example.notes", 7, false, null, false, false),
         sessionId: Long = 42L
     ): OrientationWatch {
-        val r = policy.begin(pkg, displayId, game, manual, baseline, current, sessionId)
+        val r = policy.begin(request, sessionId)
         assertTrue("expected watch start, got $r", r is WatchStart.Started)
         return (r as WatchStart.Started).watch
     }
@@ -45,18 +40,18 @@ class AutoOrientationPolicyTest {
     fun shownAppsAreWatchedExceptNonGamesWithManualPreference() {
         val policy = AutoOrientationPolicy()
         // Games are watched too (for genuine runtime requests only).
-        val game = started(policy, pkg = "com.example.game", displayId = 3, game = true, manual = true)
+        val game = started(policy, WatchRequest("com.example.game", 3, true, true, false, false))
         assertTrue(game.isGame)
         assertNull(policy.watch()?.lastActivity)
         // Non-games with a manual preference stay on the manual engine.
         assertEquals(
             OrientationSkip.MANUAL_PREFERENCE,
-            (policy.begin("notes", 3, false, true, false, false) as WatchStart.Skipped).reason
+            (policy.begin(WatchRequest("notes", 3, false, true, false, false)) as WatchStart.Skipped).reason
         )
         assertNull(policy.watch())
         assertEquals(
             OrientationSkip.NO_DISPLAY,
-            (policy.begin("notes", -1, false, null, false, false) as WatchStart.Skipped).reason
+            (policy.begin(WatchRequest("notes", -1, false, null, false, false)) as WatchStart.Skipped).reason
         )
         val watch = started(policy)
         assertEquals("com.example.notes", watch.pkg)
@@ -68,7 +63,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun gameHonorsRuntimeOrientationEvenWithManualPreferenceAndKeepsShapeOnExit() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, pkg = "com.example.game", game = true, manual = true, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.game", 7, true, true, false, false))
 
         val turn = policy.onOrientation(w.generation, w.displayId, 6, 1_000L)
         assertTrue(turn is OrientationStep.Turn)
@@ -93,7 +88,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun gameNeverInfersTurnFromTopActivityUnspecifiedOrManifest() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, pkg = "com.example.game", game = true, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.game", 7, true, null, false, false))
 
         val top = policy.onTopActivity(
             w.generation, w.displayId, w.pkg, ".GameActivity", ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -101,7 +96,8 @@ class AutoOrientationPolicyTest {
         assertEquals(OrientationSkip.GAME, top.reason)
         assertNull(policy.watch()?.lastActivity)
 
-        val unspecified = policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, 1_000L)
+        val unspecified =
+            policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, 1_000L)
         assertEquals(OrientationSkip.UNMAPPED_ORIENTATION, (unspecified as OrientationStep.Ignored).reason)
         assertFalse(policy.watch()!!.currentLandscape)
 
@@ -190,7 +186,7 @@ class AutoOrientationPolicyTest {
     fun staleWatchGenerationAndDisplayAreIgnored() {
         val policy = AutoOrientationPolicy()
         val first = started(policy)
-        val second = started(policy, pkg = "com.example.other", displayId = 9)
+        val second = started(policy, WatchRequest("com.example.other", 9, false, null, false, false))
         assertTrue(second.generation > first.generation)
         assertEquals(
             OrientationSkip.STALE_WATCH,
@@ -218,13 +214,13 @@ class AutoOrientationPolicyTest {
     @Test
     fun exitRestoresTheTemporaryShapeOnlyAfterAnAutomaticTurn() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         // No automatic turn happened: exiting has nothing to restore.
         val untouched = policy.end(w.generation, restore = true) as WatchEnd.Stopped
         assertFalse(untouched.restored)
         assertEquals(OrientationSkip.NO_TEMPORARY_CHANGE, untouched.reason)
 
-        val w2 = started(policy, baseline = false, current = false)
+        val w2 = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         assertTrue(policy.onOrientation(w2.generation, w2.displayId, 0, 1_000L) is OrientationStep.Turn)
         policy.onTurnResult(w2.generation, true, 1_001L)
         val restore = policy.end(w2.generation, restore = true) as WatchEnd.Restore
@@ -237,7 +233,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun manualChoiceAndCloseExitDoNotRestoreTemporaryOrientation() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         assertTrue(policy.onOrientation(w.generation, w.displayId, 0, 1_000L) is OrientationStep.Turn)
         policy.onTurnResult(w.generation, true, 1_001L)
         val stopped = policy.end(w.generation, restore = false) as WatchEnd.Stopped
@@ -248,7 +244,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun turningBackToBaselineClearsTemporaryChange() {
         val policy = AutoOrientationPolicy(echoGuardMs = 100L)
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         assertTrue(policy.onOrientation(w.generation, w.displayId, 0, 1_000L) is OrientationStep.Turn)
         val turned = policy.onTurnResult(w.generation, true, 1_001L)!!
         assertTrue(turned.autoChanged)
@@ -274,7 +270,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun rebindDisplayKeepsTemporaryChangeAndRejectsOldDisplayEvents() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         assertTrue(policy.onOrientation(w.generation, w.displayId, 0, 1_000L) is OrientationStep.Turn)
         policy.onTurnResult(w.generation, true, 1_001L)
         val rebound = policy.rebindDisplay(w.generation, 11)!!
@@ -294,7 +290,7 @@ class AutoOrientationPolicyTest {
     fun staleEndDoesNotDetachANewerWatch() {
         val policy = AutoOrientationPolicy()
         val old = started(policy)
-        val new = started(policy, pkg = "com.example.new", displayId = 12)
+        val new = started(policy, WatchRequest("com.example.new", 12, false, null, false, false))
         assertTrue(policy.end(old.generation, restore = true) is WatchEnd.None)
         assertEquals(new.generation, policy.watch()!!.generation)
     }
@@ -302,7 +298,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun backToPortraitActivityWithoutOrientationRequestRestoresBaseline() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         // Landscape video request turns the display; player activity is on top.
         assertTrue(policy.onOrientation(w.generation, w.displayId, 6, 1_000L) is OrientationStep.Turn)
         policy.onTurnResult(w.generation, true, 1_001L)
@@ -330,7 +326,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun backToExplicitPortraitActivityRestoresEvenWithoutPriorTopObservation() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         assertTrue(policy.onOrientation(w.generation, w.displayId, 0, 1_000L) is OrientationStep.Turn)
         policy.onTurnResult(w.generation, true, 1_001L)
 
@@ -345,7 +341,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun topActivityWithoutAutomaticChangeDoesNotTurnAndRepeatsAreIgnored() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         val portrait = policy.onTopActivity(
             w.generation, w.displayId, w.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         ) as OrientationStep.Ignored
@@ -359,7 +355,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun topActivityForAnotherPackageIsIgnoredAndDoesNotOverwriteLastActivity() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         assertEquals(
             OrientationSkip.OTHER_APP,
             (policy.onTopActivity(
@@ -379,7 +375,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun topActivityStaleWatchDisplayAndInFlightAreIgnored() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         assertEquals(
             OrientationSkip.STALE_WATCH,
             (policy.onTopActivity(w.generation + 1, w.displayId, w.pkg, ".Home", 1) as OrientationStep.Ignored).reason
@@ -398,7 +394,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun manifestDeclarationAloneNeverLocksTheScreen() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         policy.onTopActivity(
             w.generation, w.displayId, w.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         )
@@ -420,7 +416,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun explicitRuntimeRequestMatchingCurrentShapeLocksUntilANewOrientationOrActivity() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         // An explicit portrait request matches the current portrait shape.
         val same = policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, 1_000L)
         assertEquals(OrientationSkip.SAME_SHAPE, (same as OrientationStep.Ignored).reason)
@@ -451,7 +447,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun echoAndInFlightEventsDoNotCreateALockAndFlexibleRequestsClearIt() {
         val policy = AutoOrientationPolicy(echoGuardMs = 500L)
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, 1_000L)
         assertEquals(false, policy.lockedLandscape(w.pkg, 1_000L))
 
@@ -473,7 +469,8 @@ class AutoOrientationPolicyTest {
         assertEquals(true, policy.lockedLandscape(w.pkg, 1_700L))
 
         // A genuine flexible runtime request means unknown: permit manual choice.
-        val flexible = policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR, 2_200L)
+        val flexible =
+            policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR, 2_200L)
         assertEquals(OrientationSkip.UNMAPPED_ORIENTATION, (flexible as OrientationStep.Ignored).reason)
         assertNull(policy.lock(w.pkg, 2_200L))
         assertEquals(ManualOrientationDecision.Proceed, policy.preflightManual(w.pkg, false, 2_200L))
@@ -482,12 +479,12 @@ class AutoOrientationPolicyTest {
     @Test
     fun rejectedManualAttemptLocksOnlySameScreenDirectionForTenMonotonicSeconds() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         val key = "${w.pkg}/.HomeActivity"
         policy.onTopActivity(
             w.generation, w.displayId, w.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         )
-        assertTrue(policy.recordRejectedManual(w.pkg, 42L, w.displayId, key, false, 10_000L))
+        assertTrue(policy.recordRejectedManual(RejectedAttempt(w.pkg, 42L, w.displayId, key, false), 10_000L))
         val lock = policy.lock(w.pkg, 10_000L)
         assertEquals(false, lock?.landscape)
         assertEquals(20_000L, lock?.expiresAtMs)
@@ -498,44 +495,67 @@ class AutoOrientationPolicyTest {
         assertNull(policy.lock(w.pkg, 20_001L))
 
         // Scope is the same session, display, activity and direction.
-        assertFalse(policy.recordRejectedManual(w.pkg, 99L, w.displayId, key, false, 30_000L))
-        assertFalse(policy.recordRejectedManual(w.pkg, 42L, w.displayId + 1, key, false, 30_000L))
-        assertFalse(policy.recordRejectedManual(w.pkg, 42L, w.displayId, "${w.pkg}/.Other", false, 30_000L))
-        assertFalse(policy.recordRejectedManual(w.pkg, 42L, w.displayId, key, true, 30_000L))
-        assertFalse(policy.recordRejectedManual("com.other.app", 42L, w.displayId, key, false, 30_000L))
+        assertFalse(policy.recordRejectedManual(RejectedAttempt(w.pkg, 99L, w.displayId, key, false), 30_000L))
+        assertFalse(policy.recordRejectedManual(RejectedAttempt(w.pkg, 42L, w.displayId + 1, key, false), 30_000L))
+        assertFalse(
+            policy.recordRejectedManual(RejectedAttempt(w.pkg, 42L, w.displayId, "${w.pkg}/.Other", false), 30_000L)
+        )
+        assertFalse(policy.recordRejectedManual(RejectedAttempt(w.pkg, 42L, w.displayId, key, true), 30_000L))
+        assertFalse(
+            policy.recordRejectedManual(RejectedAttempt("com.other.app", 42L, w.displayId, key, false), 30_000L)
+        )
         assertNull(policy.lock(w.pkg, 30_000L))
     }
 
     @Test
     fun rejectedAttemptIsClearedByActivityDisplaySwitchResetUnlockAndNeverAppliesToGames() {
         val policy = AutoOrientationPolicy()
-        started(policy, baseline = false, current = false)
+        started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         fun arm(now: Long = 1_000L): Boolean {
             val cur = policy.watch() ?: return false
             policy.onTopActivity(
                 cur.generation, cur.displayId, cur.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             )
-            return policy.recordRejectedManual(cur.pkg, cur.sessionId, cur.displayId, "${cur.pkg}/.HomeActivity", false, now)
+            return policy.recordRejectedManual(
+                RejectedAttempt(cur.pkg, cur.sessionId, cur.displayId, "${cur.pkg}/.HomeActivity", false), now
+            )
         }
 
         assertTrue(arm())
         val first = policy.watch()!!
         assertEquals(false, policy.lockedLandscape(first.pkg, 1_001L))
         // A new activity on the same watch clears the rejected-screen evidence.
-        policy.onTopActivity(first.generation, first.displayId, first.pkg, ".Player", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        policy.onTopActivity(
+            first.generation, first.displayId, first.pkg, ".Player", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        )
         assertNull(policy.lock(first.pkg, 1_002L))
 
         assertTrue(arm(2_000L))
         val cur2 = policy.watch()!!
         // Restarting the watch for the same session/display keeps the evidence, but unknown activity permits...
-        val restarted = (policy.begin(cur2.pkg, cur2.displayId, false, null, false, false, cur2.sessionId) as WatchStart.Started).watch
+        val restarted = (
+            policy.begin(
+                WatchRequest(cur2.pkg, cur2.displayId, false, null, false, false), cur2.sessionId
+            ) as WatchStart.Started
+        ).watch
         assertNull(policy.lock(cur2.pkg, 2_001L))
-        policy.onTopActivity(restarted.generation, restarted.displayId, cur2.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+        policy.onTopActivity(
+            restarted.generation,
+            restarted.displayId,
+            cur2.pkg,
+            ".HomeActivity",
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        )
         assertEquals(false, policy.lockedLandscape(cur2.pkg, 2_002L))
 
         // ...while another session never sees it.
-        val other = (policy.begin(cur2.pkg, cur2.displayId, false, null, false, false, 43L) as WatchStart.Started).watch
-        policy.onTopActivity(other.generation, other.displayId, cur2.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+        val other = (
+            policy.begin(WatchRequest(cur2.pkg, cur2.displayId, false, null, false, false), 43L) as
+                WatchStart.Started
+        ).watch
+        policy.onTopActivity(
+            other.generation, other.displayId, cur2.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        )
         assertNull(policy.lock(cur2.pkg, 2_003L))
 
         assertTrue(arm(3_000L))
@@ -556,9 +576,15 @@ class AutoOrientationPolicyTest {
         assertNull(policy.lock(cur3.pkg, 5_001L))
 
         // Games are never watched for a preflight lock and never get rejected-attempt evidence.
-        val game = started(policy, pkg = "com.example.game", game = true, baseline = false, current = false)
-        policy.onTopActivity(game.generation, game.displayId, game.pkg, ".GameActivity", ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
-        assertFalse(policy.recordRejectedManual(game.pkg, 42L, game.displayId, "${game.pkg}/.GameActivity", false, 6_000L))
+        val game = started(policy, WatchRequest("com.example.game", 7, true, null, false, false))
+        policy.onTopActivity(
+            game.generation, game.displayId, game.pkg, ".GameActivity", ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        )
+        assertFalse(
+            policy.recordRejectedManual(
+                RejectedAttempt(game.pkg, 42L, game.displayId, "${game.pkg}/.GameActivity", false), 6_000L
+            )
+        )
         assertNull(policy.lock(game.pkg, 6_000L))
         assertEquals(ManualOrientationDecision.Proceed, policy.preflightManual(game.pkg, true, 6_000L))
         assertEquals(ManualOrientationDecision.Proceed, policy.preflightManual(game.pkg, false, 6_000L))
@@ -567,7 +593,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun firstOpposingTapOffersTryAnywayAndSecondSameDirectionBypassesOnce() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, 1_000L)
         assertEquals(false, policy.lockedLandscape(w.pkg, 1_000L))
 
@@ -587,7 +613,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun tryAnywayOfferIsGuardedAgainstStaleScreensAndNewEvidence() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, 1_000L)
         assertEquals(ManualOrientationDecision.Locked(w.pkg, false), policy.preflightManual(w.pkg, true, 1_000L))
 
@@ -596,11 +622,13 @@ class AutoOrientationPolicyTest {
         assertEquals(ManualOrientationDecision.Locked(w.pkg, false), policy.preflightManual(w.pkg, true, 1_101L))
 
         // A new activity clears both lock and offer.
-        policy.onTopActivity(w.generation, w.displayId, w.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        policy.onTopActivity(
+            w.generation, w.displayId, w.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        )
         assertEquals(ManualOrientationDecision.Proceed, policy.preflightManual(w.pkg, true, 1_102L))
 
         // Rebuild evidence on a new watch generation with the same screen.
-        val again = started(policy, baseline = false, current = false)
+        val again = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         policy.onOrientation(again.generation, again.displayId, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, 2_000L)
         assertEquals(ManualOrientationDecision.Locked(w.pkg, false), policy.preflightManual(w.pkg, true, 2_000L))
         // Rehome invalidates the old generation's offer and the lock itself.
@@ -620,11 +648,15 @@ class AutoOrientationPolicyTest {
     @Test
     fun tryAnywayOfferNeverBypassesAfterTheTenSecondEvidenceExpired() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         policy.onTopActivity(
             w.generation, w.displayId, w.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         )
-        assertTrue(policy.recordRejectedManual(w.pkg, 42L, w.displayId, "${w.pkg}/.HomeActivity", false, 10_000L))
+        assertTrue(
+            policy.recordRejectedManual(
+                RejectedAttempt(w.pkg, 42L, w.displayId, "${w.pkg}/.HomeActivity", false), 10_000L
+            )
+        )
         assertEquals(ManualOrientationDecision.Locked(w.pkg, false), policy.preflightManual(w.pkg, true, 19_999L))
         // At expiry the lock is gone, so the tap proceeds normally (not via a bypass).
         assertEquals(ManualOrientationDecision.Proceed, policy.preflightManual(w.pkg, true, 20_000L))
@@ -633,7 +665,7 @@ class AutoOrientationPolicyTest {
     @Test
     fun unlockClearsRuntimeLockEvidenceAndLockIconSource() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         policy.onOrientation(w.generation, w.displayId, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, 1_000L)
         assertEquals(false, policy.lockedLandscape(w.pkg, 1_000L))
         assertTrue(policy.clearLockEvidence())
@@ -645,13 +677,23 @@ class AutoOrientationPolicyTest {
     @Test
     fun recordsRejectedManualAttemptOnlyWhileTheWatchScreenIsUsable() {
         val policy = AutoOrientationPolicy()
-        val w = started(policy, baseline = false, current = false)
+        val w = started(policy, WatchRequest("com.example.notes", 7, false, null, false, false))
         // Without a confirmed top activity, the scope is unknown and no lock is inferred.
-        assertTrue(policy.recordRejectedManual(w.pkg, 42L, w.displayId, "${w.pkg}/.HomeActivity", false, 1_000L))
+        assertTrue(
+            policy.recordRejectedManual(
+                RejectedAttempt(w.pkg, 42L, w.displayId, "${w.pkg}/.HomeActivity", false), 1_000L
+            )
+        )
         assertNull(policy.lock(w.pkg, 1_000L))
-        policy.onTopActivity(w.generation, w.displayId, w.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        policy.onTopActivity(
+            w.generation, w.displayId, w.pkg, ".HomeActivity", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        )
         assertEquals(false, policy.lockedLandscape(w.pkg, 1_001L))
         // A different direction for the current shape never records evidence.
-        assertFalse(policy.recordRejectedManual(w.pkg, 42L, w.displayId, "${w.pkg}/.HomeActivity", true, 2_000L))
+        assertFalse(
+            policy.recordRejectedManual(
+                RejectedAttempt(w.pkg, 42L, w.displayId, "${w.pkg}/.HomeActivity", true), 2_000L
+            )
+        )
     }
 }

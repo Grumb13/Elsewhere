@@ -41,7 +41,8 @@ object PanelPower {
 
     /** True when this Android has an attribute for sustained performance (either form). */
     val canSustain: Boolean
-        get() = (hintsField != null && sustainedHint != null) || (privateFlagsField != null && sustainedPrivateFlag != null)
+        get() = (hintsField != null && sustainedHint != null) ||
+            (privateFlagsField != null && sustainedPrivateFlag != null)
 
     /**
      * True when "Steady performance" can work here: the window attribute exists and

@@ -36,21 +36,28 @@ class HiddenFpsLimiterTest {
         fun run(cmd: String): String? {
             if (!connected) return null
             commands += cmd
-            if (cmd.startsWith("/system/bin/dumpsys")) return sfDump
+            return if (cmd.startsWith("/system/bin/dumpsys")) sfDump else game(cmd)
+        }
+
+        private fun game(cmd: String): String? {
             val parts = cmd.split(' ')
             val pkg = parts.last()
             return when (parts[2]) {
-                "list-modes" -> rawModes[pkg]
-                    ?: modes[pkg]?.let { "$pkg current mode: $it, available game modes: [standard,custom]" }
-                    ?: "Package $pkg is not of game type, to use the game mode commands, it must specify game category in the manifest as android:appCategory=\"game\""
+                "list-modes" -> listModes(pkg)
                 "set" -> if (setReturnsNull) null else setResponse
-                    ?: "Set custom mode intervention config for user `0` in game `$pkg` as: `downscaling-ratio: null;fps-override: 30`"
+                    ?: "Set custom mode intervention config for user `0` in game `$pkg` as: `downscaling-ratio: " +
+                        "null;fps-override: 30`"
                 "mode" -> if (parts[3] in notSupported) "Game mode: ${parts[3]} not supported by $pkg"
                     else modeResponse ?: "Set game mode to `STANDARD` for user `0` in game `$pkg`"
                 "reset" -> resetResponse ?: ""
                 else -> ""
             }
         }
+
+        private fun listModes(pkg: String) = rawModes[pkg]
+            ?: modes[pkg]?.let { "$pkg current mode: $it, available game modes: [standard,custom]" }
+            ?: "Package $pkg is not of game type, to use the game mode commands, it must specify game " +
+                "category in the manifest as android:appCategory=\"game\""
     }
 
     private fun limiter(
@@ -295,7 +302,10 @@ class HiddenFpsLimiterTest {
 
     @Test
     fun parsing() {
-        assertEquals("standard", HiddenFpsLimiter.currentMode("com.x current mode: standard, available game modes: [standard,custom]"))
+        assertEquals(
+            "standard",
+            HiddenFpsLimiter.currentMode("com.x current mode: standard, available game modes: [standard,custom]")
+        )
         assertNull(HiddenFpsLimiter.currentMode("Error: something"))
         assertNull(HiddenFpsLimiter.currentMode(null))
         assertEquals("standard", HiddenFpsLimiter.restoreModeFor("unsupported"))
@@ -378,7 +388,10 @@ class HiddenFpsLimiterTest {
         sh.modes["com.game"] = "performance" // Samsung's game service switched it
         sh.commands.clear()
         val line = l.verify("com.game", 47.3, 10241)!!
-        assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/cmd game set --fps 30 com.game"), sh.commands)
+        assertEquals(
+            listOf("/system/bin/cmd game list-modes com.game", "/system/bin/cmd game set --fps 30 com.game"),
+            sh.commands
+        )
         assertTrue(line, line.contains("game mode had become performance"))
         assertTrue(line, line.contains("requested 30 fps (Hinter)"))
         assertTrue(line, line.contains("reader 47.3 fps"))
@@ -394,7 +407,10 @@ class HiddenFpsLimiterTest {
         sh.commands.clear()
         val line = l.verify("com.game", 40.0, 10241)!!
         // One list-modes, one SurfaceFlinger dump, no redundant re-set while still custom.
-        assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"), sh.commands)
+        assertEquals(
+            listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"),
+            sh.commands
+        )
         assertTrue(line, line.contains("requested 30 fps (Hinter)"))
         assertTrue(line, line.contains("reader 40.0 fps"))
         assertTrue(line, line.contains("game mode custom"))
@@ -428,7 +444,9 @@ class HiddenFpsLimiterTest {
         assertEquals("performance", store["com.game"])
         sh.commands.clear()
         l.uncap("com.game")
-        assertEquals(listOf("/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"), sh.commands)
+        assertEquals(
+            listOf("/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"), sh.commands
+        )
         assertTrue(store.isEmpty())
     }
 
@@ -446,7 +464,10 @@ class HiddenFpsLimiterTest {
         sh.sfDump = sfSample
         sh.commands.clear()
         val second = l.verify("com.game", 47.3, 10241)!!
-        assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"), sh.commands)
+        assertEquals(
+            listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"),
+            sh.commands
+        )
         assertTrue(second, second.contains("override for uid 10241: 30 fps"))
     }
 
@@ -579,7 +600,10 @@ class HiddenFpsLimiterTest {
         sh.commands.clear()
         val second = l.verify("com.game", 33.6, 10241)!!
         assertTrue(second, second.contains("override for uid 10241: 30 fps"))
-        assertEquals(listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"), sh.commands)
+        assertEquals(
+            listOf("/system/bin/cmd game list-modes com.game", "/system/bin/dumpsys SurfaceFlinger --scheduler"),
+            sh.commands
+        )
     }
 
     @Test

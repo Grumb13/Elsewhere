@@ -19,6 +19,10 @@ package dev.grumb13.hinter.bubble
  */
 import java.util.concurrent.ConcurrentHashMap
 
+private const val FPS_TOLERANCE = 0.5
+private const val GAME_DEFAULT_GROUP = 3
+private const val ANSWER_CHARS = 160
+
 class HiddenFpsLimiter(
     private val shell: (String) -> String?,
     private val load: () -> Map<String, String>,
@@ -68,62 +72,87 @@ class HiddenFpsLimiter(
     fun cap(pkg: String, fps: Int = FPS, why: String = "hidden") = synchronized(opLock) {
         if (!supported()) {
             log("fps limit for $pkg not set: requires Android 13+")
-            return
+        } else if (pkg !in notGames) {
+            capLocked(pkg, fps, why)
         }
-        if (pkg in notGames) return
+    }
+
+    private fun capLocked(pkg: String, fps: Int, why: String) {
         val current = state()
         val saved = current[pkg]
         if (saved != null && saved != RESET_PENDING) {
-            val before = fpsNow[pkg]
-            if (before == fps) return
-            val r = shell("$CMD set --fps $fps $pkg")
-            if (isSetFailed(r)) {
-                log("fps limit for $pkg not changed to $fps ($why): ${if (r == null) "no connection to Shizuku" else oneLine(r)}")
-                return
-            }
-            fpsNow[pkg] = fps
-            explained.remove(pkg)
-            log("fps limit for $pkg ${before ?: "?"} -> $fps ($why)")
+            updateCapped(pkg, fps, why)
+        } else {
+            applyNewCap(pkg, fps, why, current, saved)
+        }
+    }
+
+    private fun updateCapped(pkg: String, fps: Int, why: String) {
+        val before = fpsNow[pkg]
+        if (before == fps) return
+        val r = shell("$CMD set --fps $fps $pkg")
+        if (isSetFailed(r)) {
+            log(
+                "fps limit for $pkg not changed to $fps ($why): " +
+                    "${if (r == null) "no connection to Shizuku" else oneLine(r)}"
+            )
             return
         }
+        fpsNow[pkg] = fps
+        explained.remove(pkg)
+        log("fps limit for $pkg ${before ?: "?"} -> $fps ($why)")
+    }
+
+    private fun applyNewCap(
+        pkg: String, fps: Int, why: String, current: ConcurrentHashMap<String, String>, saved: String?
+    ) {
         val modes = shell("$CMD list-modes $pkg")
         val mode = currentMode(modes)
-        when {
+        val skip = when {
             modes == null -> {
                 log("fps limit for $pkg not set: no connection to Shizuku")
-                return
+                true
             }
             isNotGame(modes) -> {
                 notGames += pkg
                 log("fps limit: Android does not count $pkg as a game - it keeps full speed")
-                return
+                true
             }
             mode == null -> {
                 log("fps limit for $pkg not set: unexpected answer: ${oneLine(modes)}")
-                return
+                true
             }
             mode == CUSTOM -> {
                 log("fps limit for $pkg not set: it already uses a custom game mode")
-                return
+                true
             }
+            else -> false
         }
+        if (skip) return
         current[pkg] = mode!!
         persistState(current)
         val r = shell("$CMD set --fps $fps $pkg")
         if (isSetFailed(r)) {
-            if (dev.grumb13.hinter.services.commandUncertain(r)) {
-                log("fps limit for $pkg uncertain; keeping restore entry")
-                return
-            }
-            // A failed new cap must not lose an older pending reset.
-            if (saved == RESET_PENDING) current[pkg] = RESET_PENDING else current.remove(pkg)
-            persistState(current)
-            log("fps limit $fps for $pkg ($why) failed (rolled back): ${oneLine(r)}")
+            handleNewCapFailure(pkg, fps, why, saved, r)
             return
         }
         fpsNow[pkg] = fps
         explained.remove(pkg)
         log("fps limit $fps for $pkg ($why; game mode was $mode): ${oneLine(r)}")
+    }
+
+    private fun handleNewCapFailure(
+        pkg: String, fps: Int, why: String, saved: String?, r: String?
+    ) {
+        if (dev.grumb13.hinter.services.commandUncertain(r)) {
+            log("fps limit for $pkg uncertain; keeping restore entry")
+            return
+        }
+        val current = state()
+        // A failed new cap must not lose an older pending reset.
+        if (saved == RESET_PENDING) current[pkg] = RESET_PENDING else current.remove(pkg)
+        persistState(current)
+        log("fps limit $fps for $pkg ($why) failed (rolled back): ${oneLine(r)}")
     }
 
     // 1.7.0: the last diagnostic outcome explained per package this run. It only
@@ -147,64 +176,101 @@ class HiddenFpsLimiter(
         val fps = fpsNow[pkg] ?: return null
         if (!isCapped(pkg)) return null
         val drew = String.format(java.util.Locale.ROOT, "%.1f", measured)
-        val modes = shell("$CMD list-modes $pkg") ?: return explain(
-            pkg,
-            "no-connection",
-            "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; no connection to Shizuku"
-        )
-        val mode = currentMode(modes)
-            ?: return explain(
-                pkg,
-                "unexpected-${oneLine(modes)}",
-                "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; unexpected answer: ${oneLine(modes)}"
-            )
-        if (mode != CUSTOM) {
-            // An external change switched the mode behind Hinter's back. Save that
-            // mode as the one to restore, so uncap does not put a stale older mode back.
-            val current = state()
-            if (current[pkg] != mode) {
-                current[pkg] = mode
-                persistState(current)
-            }
-            val r = shell("$CMD set --fps $fps $pkg")
-            val failed = isSetFailed(r)
+        verifyLocked(pkg, fps, drew, uid)
+    }
+
+    private fun verifyLocked(pkg: String, fps: Int, drew: String, uid: Int?): String? {
+        val modes = shell("$CMD list-modes $pkg")
+        if (modes == null) {
             return explain(
                 pkg,
-                "mode-$mode-${if (failed) "failed" else "reset"}",
-                if (failed) "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode and setting it again failed: ${oneLine(r)}"
-                else "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode (not by Hinter), so the limit is set again"
+                "no-connection",
+                "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; " +
+                    "no connection to Shizuku"
             )
         }
+        return verifyByMode(pkg, fps, drew, uid, modes)
+    }
+
+    private fun verifyByMode(pkg: String, fps: Int, drew: String, uid: Int?, modes: String): String? {
+        val mode = currentMode(modes)
+        return when {
+            mode == null -> explain(
+                pkg,
+                "unexpected-${oneLine(modes)}",
+                "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; unexpected answer: " +
+                    "${oneLine(modes)}"
+            )
+            mode != CUSTOM -> resetExternalMode(pkg, fps, drew, mode)
+            else -> verifyCustomMode(pkg, fps, drew, uid, mode)
+        }
+    }
+
+    private fun resetExternalMode(pkg: String, fps: Int, drew: String, mode: String): String? {
+        // An external change switched the mode behind Hinter's back. Save that
+        // mode as the one to restore, so uncap does not put a stale older mode back.
+        val current = state()
+        if (current[pkg] != mode) {
+            current[pkg] = mode
+            persistState(current)
+        }
+        val r = shell("$CMD set --fps $fps $pkg")
+        val failed = isSetFailed(r)
+        return explain(
+            pkg,
+            "mode-$mode-${if (failed) "failed" else "reset"}",
+            if (failed) "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become " +
+                "$mode and setting it again failed: ${oneLine(r)}"
+            else "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode had become $mode " +
+                "(not by Hinter), so the limit is set again"
+        )
+    }
+
+    private fun verifyCustomMode(pkg: String, fps: Int, drew: String, uid: Int?, mode: String): String? {
         val sf = if (uid != null) shell("/system/bin/dumpsys SurfaceFlinger --scheduler") else null
         // Custom mode alone does not prove that SurfaceFlinger holds the requested limit.
         // If the override table is readable and has no matching override for this uid,
         // set the limit again instead of trusting the mode string.
-        if (sf != null && uid != null && GAME_OVERRIDES.containsMatchIn(sf)) {
-            val held = sfOverrideFps(sf, uid)
-            if (held == null || kotlin.math.abs(held - fps) > 0.5) {
-                val r = shell("$CMD set --fps $fps $pkg")
-                val seen = held?.let { "$it fps" } ?: "no override for uid $uid"
-                val failed = isSetFailed(r)
-                return explain(
+        return when {
+            sf != null && uid != null && !sfHolds(sf, uid, fps) -> setOverrideAgain(pkg, fps, drew, uid, sf)
+            sf == null && uid != null -> explain(
+                pkg,
+                "surfaceflinger-unread",
+                "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom; " +
+                    "SurfaceFlinger: not read"
+            )
+            else -> {
+                val summary = sfSummary(sf, uid)
+                explain(
                     pkg,
-                    "surfaceflinger-$seen-${if (failed) "failed" else "reset"}",
-                    if (failed) "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom but SurfaceFlinger had $seen and setting it again failed: ${oneLine(r)}"
-                    else "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom but SurfaceFlinger had $seen (not $fps fps), so the limit is set again"
+                    "ok-$mode-$summary",
+                    "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode $mode; " +
+                        "SurfaceFlinger: $summary"
                 )
             }
         }
-        if (sf == null && uid != null) {
-            return explain(
-                pkg,
-                "surfaceflinger-unread",
-                "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom; SurfaceFlinger: not read"
-            )
-        }
-        val summary = sfSummary(sf, uid)
+    }
+
+    /** True also when the override table is not readable: then there is nothing to compare with. */
+    private fun sfHolds(sf: String, uid: Int, fps: Int): Boolean {
+        if (!GAME_OVERRIDES.containsMatchIn(sf)) return true
+        val held = sfOverrideFps(sf, uid)
+        return held != null && kotlin.math.abs(held - fps) <= FPS_TOLERANCE
+    }
+
+    /** Null only when the same explanation was logged before; the limit is set again either way. */
+    private fun setOverrideAgain(pkg: String, fps: Int, drew: String, uid: Int, sf: String): String? {
+        val held = sfOverrideFps(sf, uid)
+        val r = shell("$CMD set --fps $fps $pkg")
+        val seen = held?.let { "$it fps" } ?: "no override for uid $uid"
+        val failed = isSetFailed(r)
         return explain(
             pkg,
-            "ok-$mode-$summary",
-            "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode $mode; SurfaceFlinger: $summary"
+            "surfaceflinger-$seen-${if (failed) "failed" else "reset"}",
+            if (failed) "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom " +
+                "but SurfaceFlinger had $seen and setting it again failed: ${oneLine(r)}"
+            else "fps limit for $pkg: requested $fps fps (Hinter), reader $drew fps; game mode custom but " +
+                "SurfaceFlinger had $seen (not $fps fps), so the limit is set again"
         )
     }
 
@@ -245,7 +311,10 @@ class HiddenFpsLimiter(
         explained.remove(pkg)
         persistState(current)
         if (r1 == null) log("fps limit reset for $pkg (game mode already restored): ${oneLine(r2)}")
-        else log("fps limit removed for $pkg (game mode $mode): ${oneLine(r1)}${if (oneLine(r2).isNotEmpty()) "; ${oneLine(r2)}" else ""}")
+        else log(
+            "fps limit removed for $pkg (game mode $mode): " +
+                "${oneLine(r1)}${if (oneLine(r2).isNotEmpty()) "; ${oneLine(r2)}" else ""}"
+        )
     }
 
     /** Removes every cap this app set, except for [keep]. */
@@ -282,11 +351,16 @@ class HiddenFpsLimiter(
          */
         fun sfSummary(dump: String?, uid: Int?): String {
             if (dump == null || uid == null) return "not read"
+            return sfSummaryFor(dump, uid)
+        }
+
+        private fun sfSummaryFor(dump: String, uid: Int): String {
             val line = GAME_OVERRIDES.find(dump)?.groupValues?.get(1)
                 ?: return "no Game Mode override table (format not recognised)"
             val entry = OVERRIDE_ENTRY.findAll(line).firstOrNull { it.groupValues[1] == uid.toString() }
             val override = if (entry == null) "no override for uid $uid"
-            else "override for uid $uid: ${entry.groupValues[2]} fps (game default ${entry.groupValues[3]})"
+            else "override for uid $uid: ${entry.groupValues[2]} fps (game default " +
+                "${entry.groupValues[GAME_DEFAULT_GROUP]})"
             val enabled = OVERRIDE_ENABLED.findAll(dump).map { it.groupValues[1] }.toList().distinct()
             val rates = RENDER_RATE.findAll(dump).map { it.groupValues[1] }.toList().distinct()
             return override +
@@ -320,6 +394,6 @@ class HiddenFpsLimiter(
                 trimmed.contains("Failed", ignoreCase = true)
         }
 
-        private fun oneLine(s: String?): String = s.orEmpty().trim().replace('\n', ' ').take(160)
+        private fun oneLine(s: String?): String = s.orEmpty().trim().replace('\n', ' ').take(ANSWER_CHARS)
     }
 }

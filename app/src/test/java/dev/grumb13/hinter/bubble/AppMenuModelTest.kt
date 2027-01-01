@@ -16,7 +16,9 @@ class AppMenuModelTest {
 
     @Test
     fun the_hot_row_has_no_15() {
-        assertEquals(listOf(null, 60, 45, 30, FpsPolicy.APP_OFF), AppMenuModel.options(FpsPolicy.Kind.HOT, null).map { it.value })
+        assertEquals(
+            listOf(null, 60, 45, 30, FpsPolicy.APP_OFF), AppMenuModel.options(FpsPolicy.Kind.HOT, null).map { it.value }
+        )
     }
 
     @Test

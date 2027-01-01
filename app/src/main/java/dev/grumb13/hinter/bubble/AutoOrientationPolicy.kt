@@ -76,9 +76,30 @@ internal sealed interface OrientationStep {
 
 internal sealed interface WatchEnd {
     data class Restore(val pkg: String, val displayId: Int, val landscape: Boolean, val generation: Long) : WatchEnd
-    data class Stopped(val pkg: String, val displayId: Int, val restored: Boolean, val reason: OrientationSkip) : WatchEnd
+    data class Stopped(
+        val pkg: String, val displayId: Int, val restored: Boolean, val reason: OrientationSkip
+    ) : WatchEnd
     data object None : WatchEnd
 }
+
+/** The screen scope and direction of a manual orientation attempt the app refused. */
+internal data class RejectedAttempt(
+    val pkg: String,
+    val sessionId: Long,
+    val displayId: Int,
+    val activity: String,
+    val landscape: Boolean
+)
+
+/** What one open panel's orientation watch starts from. */
+internal data class WatchRequest(
+    val pkg: String,
+    val displayId: Int,
+    val game: Boolean,
+    val manualLandscape: Boolean?,
+    val baselineLandscape: Boolean,
+    val currentLandscape: Boolean
+)
 
 /**
  * Pure policy for task-orientation events in the panel.
@@ -143,31 +164,34 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
      * absent, expired, unknown or belongs to another screen. Games never lock.
      */
     fun lock(pkg: String? = null, nowMs: Long): OrientationLock? {
-        val watch = active ?: return null
-        if (pkg != null && watch.pkg != pkg) return null
-        if (watch.isGame) return null
-        if (inFlight) return null
-
+        val live = active?.takeIf { mayLock(it, pkg) } ?: return null
         val evidence = rejected
-        if (evidence != null) {
-            val valid = nowMs < evidence.expiresAtMs &&
-                evidence.pkg == watch.pkg &&
-                evidence.sessionId == watch.sessionId &&
-                evidence.displayId == watch.displayId &&
-                (watch.lastActivity == null || evidence.activity == watch.lastActivity) &&
-                evidence.landscape == watch.currentLandscape
-            if (!valid) rejected = null
-            // After rollback the first activity callback can arrive after menu rendering.
-            // Keep the candidate pending, but never block until the screen is confirmed.
-            if (watch.lastActivity == null) return null
+        if (evidence != null && !evidenceValid(evidence, live, nowMs)) rejected = null
+        // After rollback the first activity callback can arrive after menu rendering.
+        // Keep the candidate pending, but never block until the screen is confirmed.
+        val pending = evidence != null && live.lastActivity == null
+        val rejectedLock = rejected?.let { OrientationLock(it.landscape, it.expiresAtMs) }
+        val runtime = live.runtimeRequestLandscape
+        return when {
+            pending -> null
+            rejectedLock != null -> rejectedLock
+            runtime != null && runtime == live.currentLandscape -> OrientationLock(runtime, expiresAtMs = null)
+            else -> null
         }
-        rejected?.let { return OrientationLock(it.landscape, it.expiresAtMs) }
+    }
 
-        val runtime = watch.runtimeRequestLandscape
-        if (runtime != null && runtime == watch.currentLandscape) {
-            return OrientationLock(runtime, expiresAtMs = null)
-        }
-        return null
+    /** Games and a screen that is turning right now never lock, nor does another app's screen. */
+    private fun mayLock(watch: OrientationWatch, pkg: String?): Boolean =
+        !watch.isGame && !inFlight && (pkg == null || watch.pkg == pkg)
+
+    private fun evidenceValid(evidence: RejectedLock, watch: OrientationWatch, nowMs: Long): Boolean {
+        val sameScreen = evidence.pkg == watch.pkg &&
+            evidence.sessionId == watch.sessionId &&
+            evidence.displayId == watch.displayId
+        val sameActivity = watch.lastActivity == null || evidence.activity == watch.lastActivity
+        val sameShape = sameActivity && evidence.landscape == watch.currentLandscape
+        val matches = sameScreen && sameShape
+        return nowMs < evidence.expiresAtMs && matches
     }
 
     fun lockedLandscape(pkg: String? = null, nowMs: Long): Boolean? = lock(pkg, nowMs)?.landscape
@@ -181,24 +205,24 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
     fun preflightManual(pkg: String, landscape: Boolean, nowMs: Long): ManualOrientationDecision {
         val watch = active
         val lock = lock(pkg, nowMs)
-        if (lock == null) {
-            tryAnyway = null
-            return ManualOrientationDecision.Proceed
+        val allow = lock == null || landscape == lock.landscape
+        if (allow) tryAnyway = null
+        return if (allow) {
+            ManualOrientationDecision.Proceed
+        } else {
+            decideOpposingTap(watch, lock!!, pkg, landscape)
         }
-        if (landscape == lock.landscape) {
-            tryAnyway = null
-            return ManualOrientationDecision.Proceed
-        }
+    }
+
+    private fun decideOpposingTap(
+        watch: OrientationWatch?,
+        lock: OrientationLock,
+        pkg: String,
+        landscape: Boolean
+    ): ManualOrientationDecision {
         val armed = tryAnyway
-        if (armed != null && watch != null &&
-            armed.generation == watch.generation &&
-            armed.pkg == pkg &&
-            armed.sessionId == watch.sessionId &&
-            armed.displayId == watch.displayId &&
-            armed.activity == watch.lastActivity &&
-            armed.landscape == landscape &&
-            armed.lockedLandscape == lock.landscape
-        ) {
+        val sameOffer = armed != null && watch != null && offerMatches(armed, watch, pkg, landscape, lock.landscape)
+        if (sameOffer) {
             tryAnyway = null
             return ManualOrientationDecision.Bypass(pkg, lock.landscape)
         }
@@ -216,6 +240,21 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
         return ManualOrientationDecision.Locked(pkg, lock.landscape)
     }
 
+    private fun offerMatches(
+        armed: TryAnywayOffer,
+        watch: OrientationWatch,
+        pkg: String,
+        landscape: Boolean,
+        lockedLandscape: Boolean
+    ): Boolean {
+        val sameWatch = armed.generation == watch.generation &&
+            armed.pkg == pkg &&
+            armed.sessionId == watch.sessionId
+        val sameDisplay = armed.displayId == watch.displayId && armed.activity == watch.lastActivity
+        val sameDirection = armed.landscape == landscape && armed.lockedLandscape == lockedLandscape
+        return sameWatch && sameDisplay && sameDirection
+    }
+
     /** Disarms the one-shot offer (for example when the locked shape itself is tapped). */
     fun cancelTryAnyway(pkg: String? = null) {
         val offer = tryAnyway ?: return
@@ -228,31 +267,28 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
      * same session/display/activity/direction and only until [nowMs] + 10 s.
      * Returns false for games, stale/mismatched screens or an unusable scope.
      */
-    fun recordRejectedManual(
-        pkg: String,
-        sessionId: Long,
-        displayId: Int,
-        activity: String,
-        landscape: Boolean,
-        nowMs: Long
-    ): Boolean {
+    fun recordRejectedManual(attempt: RejectedAttempt, nowMs: Long): Boolean {
         val watch = active
-        if (watch != null) {
-            if (watch.isGame) return false
-            if (watch.pkg != pkg || watch.sessionId != sessionId || watch.displayId != displayId) return false
-            if (watch.lastActivity != null && watch.lastActivity != activity) return false
-            if (watch.currentLandscape != landscape) return false
-        }
+        if (watch != null && !rejectionAllowed(watch, attempt)) return false
         rejected = RejectedLock(
-            pkg = pkg,
-            sessionId = sessionId,
-            displayId = displayId,
-            activity = activity,
-            landscape = landscape,
+            pkg = attempt.pkg,
+            sessionId = attempt.sessionId,
+            displayId = attempt.displayId,
+            activity = attempt.activity,
+            landscape = attempt.landscape,
             expiresAtMs = nowMs + REJECTED_LOCK_TTL_MS
         )
         tryAnyway = null
         return true
+    }
+
+    private fun rejectionAllowed(watch: OrientationWatch, attempt: RejectedAttempt): Boolean = when {
+        watch.isGame -> false
+        watch.pkg != attempt.pkg || watch.sessionId != attempt.sessionId ||
+            watch.displayId != attempt.displayId -> false
+        watch.lastActivity != null && watch.lastActivity != attempt.activity -> false
+        watch.currentLandscape != attempt.landscape -> false
+        else -> true
     }
 
     /**
@@ -262,7 +298,9 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
     fun clearLockEvidence(pkg: String? = null): Boolean {
         var changed = false
         val watch = active
-        if (watch != null && (pkg == null || watch.pkg == pkg) && watch.runtimeRequestLandscape != null) {
+        val watchMatches = pkg == null || watch?.pkg == pkg
+        val hasRuntime = watch?.runtimeRequestLandscape != null
+        if (watch != null && watchMatches && hasRuntime) {
             active = watch.copy(runtimeRequestLandscape = null)
             changed = true
         }
@@ -279,31 +317,26 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
         return changed
     }
 
-    fun begin(
-        pkg: String,
-        displayId: Int,
-        game: Boolean,
-        manualLandscape: Boolean?,
-        baselineLandscape: Boolean,
-        currentLandscape: Boolean,
-        sessionId: Long = 0L
-    ): WatchStart {
+    fun begin(request: WatchRequest, sessionId: Long = 0L): WatchStart {
+        val pkg = request.pkg
+        val displayId = request.displayId
+        val game = request.game
+        val manualLandscape = request.manualLandscape
+        val baselineLandscape = request.baselineLandscape
+        val currentLandscape = request.currentLandscape
         // Games are watched too: genuine runtime orientation events win over a
         // manual preference, and games never use the non-game temporary shape.
-        if (!game && manualLandscape != null) {
+        val manualPref = !game && manualLandscape != null
+        val noDisplay = displayId < 0
+        if (manualPref || noDisplay) {
             clear()
-            return WatchStart.Skipped(OrientationSkip.MANUAL_PREFERENCE)
-        }
-        if (displayId < 0) {
-            clear()
-            return WatchStart.Skipped(OrientationSkip.NO_DISPLAY)
+            val reason = if (manualPref) OrientationSkip.MANUAL_PREFERENCE else OrientationSkip.NO_DISPLAY
+            return WatchStart.Skipped(reason)
         }
         // A restarted watch on the same session/display keeps rejection evidence
         // so the restarted observer can revalidate it against the reported activity.
         val evidence = rejected
-        if (evidence != null && (game || evidence.pkg != pkg || evidence.sessionId != sessionId || evidence.displayId != displayId)) {
-            rejected = null
-        }
+        if (evidence != null && evidenceStaleFor(evidence, pkg, sessionId, displayId, game)) rejected = null
         tryAnyway = null
         val watch = OrientationWatch(
             generation = ++nextGeneration,
@@ -322,22 +355,61 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
         return WatchStart.Started(watch)
     }
 
+    private fun evidenceStaleFor(
+        evidence: RejectedLock,
+        pkg: String,
+        sessionId: Long,
+        displayId: Int,
+        game: Boolean
+    ): Boolean {
+        if (game) return true
+        return evidence.pkg != pkg || evidence.sessionId != sessionId || evidence.displayId != displayId
+    }
+
     fun onOrientation(generation: Long, displayId: Int, orientation: Int, nowMs: Long): OrientationStep {
-        val watch = active ?: return OrientationStep.Ignored(null, OrientationSkip.NOT_WATCHING)
-        if (generation != watch.generation) return OrientationStep.Ignored(watch, OrientationSkip.STALE_WATCH)
-        if (displayId != watch.displayId) return OrientationStep.Ignored(watch, OrientationSkip.STALE_DISPLAY)
-        val landscape = ScreenOrientationMapping.landscape(orientation)
-        if (inFlight) return OrientationStep.Ignored(watch, OrientationSkip.IN_FLIGHT)
-        val last = lastTurnAtMs
-        if (last != null && nowMs - last < echoGuardMs) return OrientationStep.Ignored(watch, OrientationSkip.ECHO)
-        val updated = observeRuntimeRequest(watch, landscape)
-        if (updated !== watch) active = updated
-        if (landscape == null) return OrientationStep.Ignored(updated, OrientationSkip.UNMAPPED_ORIENTATION)
-        if (landscape == updated.currentLandscape) return OrientationStep.Ignored(updated, OrientationSkip.SAME_SHAPE)
-        inFlight = true
-        inFlightGeneration = generation
-        inFlightTarget = landscape
-        return OrientationStep.Turn(updated, landscape, orientation)
+        val watch = active
+        if (watch == null) return OrientationStep.Ignored(null, OrientationSkip.NOT_WATCHING)
+        val stale = when {
+            generation != watch.generation -> OrientationSkip.STALE_WATCH
+            displayId != watch.displayId -> OrientationSkip.STALE_DISPLAY
+            else -> null
+        }
+        val step = if (stale != null) {
+            OrientationStep.Ignored(watch, stale)
+        } else {
+            val landscape = ScreenOrientationMapping.landscape(orientation)
+            val skip = preRequestSkip(nowMs)
+            if (skip != null) {
+                OrientationStep.Ignored(watch, skip)
+            } else {
+                val updated = observeRuntimeRequest(watch, landscape)
+                if (updated !== watch) active = updated
+                orientationStepFor(updated, landscape, orientation, generation)
+            }
+        }
+        return step
+    }
+
+    private fun preRequestSkip(nowMs: Long): OrientationSkip? = when {
+        inFlight -> OrientationSkip.IN_FLIGHT
+        lastTurnAtMs.let { it != null && nowMs - it < echoGuardMs } -> OrientationSkip.ECHO
+        else -> null
+    }
+
+    private fun orientationStepFor(
+        updated: OrientationWatch,
+        landscape: Boolean?,
+        orientation: Int,
+        generation: Long
+    ): OrientationStep = when {
+        landscape == null -> OrientationStep.Ignored(updated, OrientationSkip.UNMAPPED_ORIENTATION)
+        landscape == updated.currentLandscape -> OrientationStep.Ignored(updated, OrientationSkip.SAME_SHAPE)
+        else -> {
+            inFlight = true
+            inFlightGeneration = generation
+            inFlightTarget = landscape
+            OrientationStep.Turn(updated, landscape, orientation)
+        }
     }
 
     /**
@@ -373,14 +445,38 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
         activity: String,
         declaredOrientation: Int
     ): OrientationStep {
-        val watch = active ?: return OrientationStep.Ignored(null, OrientationSkip.NOT_WATCHING)
-        if (generation != watch.generation) return OrientationStep.Ignored(watch, OrientationSkip.STALE_WATCH)
-        if (displayId != watch.displayId) return OrientationStep.Ignored(watch, OrientationSkip.STALE_DISPLAY)
-        if (pkg != watch.pkg) return OrientationStep.Ignored(watch, OrientationSkip.OTHER_APP)
+        val watch = active
+        val skip = if (watch == null) {
+            OrientationSkip.NOT_WATCHING
+        } else {
+            activityScopeSkip(watch, generation, displayId, pkg)
+        }
+        if (skip != null) return OrientationStep.Ignored(watch, skip)
+        val key = "$pkg/$activity"
+        return applyTopActivity(watch!!, key, declaredOrientation, generation)
+    }
+
+    private fun activityScopeSkip(
+        watch: OrientationWatch,
+        generation: Long,
+        displayId: Int,
+        pkg: String
+    ): OrientationSkip? = when {
+        generation != watch.generation -> OrientationSkip.STALE_WATCH
+        displayId != watch.displayId -> OrientationSkip.STALE_DISPLAY
+        pkg != watch.pkg -> OrientationSkip.OTHER_APP
         // Games follow explicit runtime orientation requests only: never infer a
         // turn from top-activity changes, unspecified orientation or the manifest.
-        if (watch.isGame) return OrientationStep.Ignored(watch, OrientationSkip.GAME)
-        val key = "$pkg/$activity"
+        watch.isGame -> OrientationSkip.GAME
+        else -> null
+    }
+
+    private fun applyTopActivity(
+        watch: OrientationWatch,
+        key: String,
+        declaredOrientation: Int,
+        generation: Long
+    ): OrientationStep {
         if (watch.lastActivity == key) return OrientationStep.Ignored(watch, OrientationSkip.SAME_ACTIVITY)
         val previous = watch.lastActivity
         if (previous != null || rejected?.activity != key) rejected = null
@@ -392,42 +488,58 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
             runtimeRequestLandscape = null
         )
         active = updated
+        return topActivityStepAfterUpdate(updated, previous, mapped, generation)
+    }
+
+    private fun topActivityStepAfterUpdate(
+        updated: OrientationWatch,
+        previous: String?,
+        mapped: Boolean?,
+        generation: Long
+    ): OrientationStep {
         if (inFlight) return OrientationStep.Ignored(updated, OrientationSkip.IN_FLIGHT)
         val target: Boolean? = when {
             mapped != null -> mapped
             previous == null -> null
-            !watch.autoChanged || watch.currentLandscape == watch.baselineLandscape -> null
-            else -> watch.baselineLandscape
+            !updated.autoChanged || updated.currentLandscape == updated.baselineLandscape -> null
+            else -> updated.baselineLandscape
         }
-        if (target == null) {
-            return OrientationStep.Ignored(
+        return when {
+            target == null -> OrientationStep.Ignored(
                 updated,
                 if (mapped == null) OrientationSkip.UNMAPPED_ORIENTATION else OrientationSkip.NO_TEMPORARY_CHANGE
             )
+            target == updated.currentLandscape -> OrientationStep.Ignored(updated, OrientationSkip.SAME_SHAPE)
+            else -> {
+                inFlight = true
+                inFlightGeneration = generation
+                inFlightTarget = target
+                val synthetic = if (target) 0 else 1
+                OrientationStep.Turn(updated, target, synthetic)
+            }
         }
-        if (target == updated.currentLandscape) return OrientationStep.Ignored(updated, OrientationSkip.SAME_SHAPE)
-        inFlight = true
-        inFlightGeneration = generation
-        inFlightTarget = target
-        val synthetic = if (target) 0 else 1
-        return OrientationStep.Turn(updated, target, synthetic)
     }
 
     /** Reports the immediate result of the resize requested by [onOrientation]. */
     fun onTurnResult(generation: Long, success: Boolean, nowMs: Long): OrientationWatch? {
-        val watch = active ?: return null
-        if (watch.generation != generation || !inFlight || inFlightGeneration != generation) return null
+        val watch = active
+        val current = watch != null && inFlight
+        val matching = current && watch!!.generation == generation && inFlightGeneration == generation
+        if (!matching) return null
+        val live = watch!!
         inFlight = false
         inFlightGeneration = -1L
         lastTurnAtMs = nowMs
         rejected = null
         tryAnyway = null
-        if (!success) return watch
-        val updated = watch.copy(
-            currentLandscape = inFlightTarget,
-            autoChanged = inFlightTarget != watch.baselineLandscape
-        )
-        active = updated
+        val updated = if (!success) live else {
+            val changed = live.copy(
+                currentLandscape = inFlightTarget,
+                autoChanged = inFlightTarget != live.baselineLandscape
+            )
+            active = changed
+            changed
+        }
         return updated
     }
 
@@ -437,13 +549,15 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
      * invalidate all live lock evidence.
      */
     fun onShapeChanged(pkg: String, displayId: Int, currentLandscape: Boolean, nowMs: Long): OrientationWatch? {
-        val watch = active ?: return null
-        if (watch.pkg != pkg || watch.displayId != displayId) return null
+        val watch = active
+        val mismatch = watch == null || watch.pkg != pkg || watch.displayId != displayId
+        if (mismatch) return null
+        val live = watch!!
         rejected = null
         tryAnyway = null
-        val updated = watch.copy(
+        val updated = live.copy(
             currentLandscape = currentLandscape,
-            autoChanged = currentLandscape != watch.baselineLandscape,
+            autoChanged = currentLandscape != live.baselineLandscape,
             runtimeRequestLandscape = null
         )
         active = updated
@@ -455,13 +569,15 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
 
     /** Keeps the same temporary state and baseline when anti-sleep moves the display. */
     fun rebindDisplay(generation: Long, newDisplayId: Int): OrientationWatch? {
-        val watch = active ?: return null
-        if (watch.generation != generation || newDisplayId < 0) return null
+        val watch = active
+        val invalid = watch == null || watch.generation != generation || newDisplayId < 0
+        if (invalid) return null
+        val live = watch!!
         // A new display has its own top activity: discard stale lock state until
         // the backend reports it (one initial read, no polling).
         rejected = null
         tryAnyway = null
-        val updated = watch.copy(
+        val updated = live.copy(
             generation = ++nextGeneration,
             displayId = newDisplayId,
             lastActivity = null,
@@ -482,8 +598,10 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
      * detaches a newer watch.
      */
     fun end(generation: Long? = null, restore: Boolean = true): WatchEnd {
-        val watch = active ?: return WatchEnd.None
-        if (generation != null && generation != watch.generation) return WatchEnd.None
+        val watch = active
+        val stale = watch == null || (generation != null && generation != watch.generation)
+        if (stale) return WatchEnd.None
+        val live = watch!!
         active = null
         inFlight = false
         inFlightGeneration = -1L
@@ -492,16 +610,13 @@ internal class AutoOrientationPolicy(private val echoGuardMs: Long = ECHO_GUARD_
         tryAnyway = null
         // Games keep whatever shape they last asked for when hidden, locked or
         // switched; never restore them to the manifest baseline.
-        if (watch.isGame) {
-            return WatchEnd.Stopped(watch.pkg, watch.displayId, false, OrientationSkip.GAME_KEEPS_SHAPE)
+        return when {
+            live.isGame -> WatchEnd.Stopped(live.pkg, live.displayId, false, OrientationSkip.GAME_KEEPS_SHAPE)
+            !restore -> WatchEnd.Stopped(live.pkg, live.displayId, false, OrientationSkip.RESTORE_DISABLED)
+            !live.autoChanged || live.currentLandscape == live.baselineLandscape ->
+                WatchEnd.Stopped(live.pkg, live.displayId, false, OrientationSkip.NO_TEMPORARY_CHANGE)
+            else -> WatchEnd.Restore(live.pkg, live.displayId, live.baselineLandscape, live.generation)
         }
-        if (!restore) {
-            return WatchEnd.Stopped(watch.pkg, watch.displayId, false, OrientationSkip.RESTORE_DISABLED)
-        }
-        if (!watch.autoChanged || watch.currentLandscape == watch.baselineLandscape) {
-            return WatchEnd.Stopped(watch.pkg, watch.displayId, false, OrientationSkip.NO_TEMPORARY_CHANGE)
-        }
-        return WatchEnd.Restore(watch.pkg, watch.displayId, watch.baselineLandscape, watch.generation)
     }
 
     private fun clear() {

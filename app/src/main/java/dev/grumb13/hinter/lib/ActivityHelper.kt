@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.HardwareBuffer
 import android.hardware.input.InputManager
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
@@ -23,6 +24,25 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 
+private const val TWO_INTS_BYTES = 8
+private const val START_ACTIVITY_ARGS = 10
+private const val START_ACTIVITY_ARGS_FEATURE = 11
+private const val MOVE_TO_FRONT_ARGS = 5
+private const val TASK_ANIMATION_ARGS = 6
+private const val REFUSAL_CHARS = 120
+private const val MAX_TASKS = 100
+private const val ON_TOP_WAIT_MS = 300
+private const val ON_TOP_POLL_MS = 20L
+private const val ERROR_CHARS = 160
+private const val SNAPSHOT_ERROR_CHARS = 200
+private const val SNAPSHOT_LOG_CHARS = 300
+private const val TASK_POLL_MS = 8L
+private const val MOVE_ROOT_TASK_ARGS = 3
+private const val READ_BUFFER_BYTES = 1024
+private const val READER_JOIN_MS = 1000L
+private const val WINDOWS_TEXT_CHARS = 1500
+private const val MAX_RECENT_TASKS = 100
+
 
 /** Pure shape of the hidden ITaskStackListener callbacks used by Beta3/Beta4, kept testable off-device. */
 internal object OrientationEventFilter {
@@ -32,9 +52,9 @@ internal object OrientationEventFilter {
     /** (taskId, requestedOrientation) when [methodName]/[args] is the orientation callback. */
     fun requested(methodName: String, args: Array<Any?>?): Pair<Int, Int>? {
         if (methodName != REQUESTED_CALLBACK || args == null || args.size != 2) return null
-        val taskId = args[0] as? Int ?: return null
-        val orientation = args[1] as? Int ?: return null
-        return taskId to orientation
+        val taskId = args[0] as? Int
+        val orientation = args[1] as? Int
+        return if (taskId == null || orientation == null) null else taskId to orientation
     }
 
     /** True when [methodName]/[args] is the zero-argument stack-changed callback. */
@@ -92,91 +112,132 @@ class ActivityHelper {
         fun start(onChange: (taskId: Int, orientation: Int) -> Unit, onStackChanged: () -> Unit = {}): Boolean {
             if (listener != null) return true
             return try {
-                val iface = taskListenerInterface()
-                val atm = activityTaskManager()
-                val register = atm.javaClass.methods.firstOrNull { m ->
-                    m.name == "registerTaskStackListener" && m.parameterTypes.size == 1 &&
-                        m.parameterTypes[0].isAssignableFrom(iface)
-                } ?: return false
-                val unreg = atm.javaClass.methods.firstOrNull { m ->
-                    m.name == "unregisterTaskStackListener" && m.parameterTypes.size == 1 &&
-                        m.parameterTypes[0].isAssignableFrom(iface)
-                } ?: return false
-                // A Java proxy alone returns no Binder to system_server. Resolve the
-                // one-way callbacks from this device's generated AIDL stub.
-                val stub = Class.forName(iface.name + "\$Stub")
-                val orientCodes = listOf(OrientationEventFilter.REQUESTED_CALLBACK, "onTaskRequestedOrientationChanged")
-                    .mapNotNull { name -> runCatching {
-                        iface.getMethod(name, Integer.TYPE, Integer.TYPE)
-                        stub.getDeclaredField("TRANSACTION_$name").apply { isAccessible = true }.getInt(null)
-                    }.getOrNull() }.toSet()
-                val stackCodes = listOf(OrientationEventFilter.STACK_CHANGED_CALLBACK)
-                    .mapNotNull { name -> runCatching {
-                        iface.getMethod(name)
-                        stub.getDeclaredField("TRANSACTION_$name").apply { isAccessible = true }.getInt(null)
-                    }.getOrNull() }.toSet()
-                if (orientCodes.isEmpty() && stackCodes.isEmpty()) return false
-                val endpoint = object : android.os.Binder() {
-                    init { attachInterface(null, iface.name) }
-                    override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
-                        if (code in stackCodes) {
-                            data.enforceInterface(iface.name)
-                            try {
-                                onStackChanged()
-                            } catch (_: Throwable) {
-                            }
-                            return true
-                        }
-                        if (code !in orientCodes) return super.onTransact(code, data, reply, flags)
-                        data.enforceInterface(iface.name)
-                        if (data.dataAvail() == 8) onChange(data.readInt(), data.readInt())
-                        return true
-                    }
-                }
-                val handler = InvocationHandler { proxy, method, args ->
-                    if (method.name == "asBinder") {
-                        endpoint
-                    } else if (method.name == "toString") {
-                        "HinterTaskOrientationWatcher"
-                    } else if (method.name == "hashCode") {
-                        System.identityHashCode(proxy)
-                    } else if (method.name == "equals") {
-                        proxy === args?.firstOrNull()
-                    } else {
-                        if (OrientationEventFilter.stackChanged(method.name, args)) {
-                            try {
-                                onStackChanged()
-                            } catch (_: Throwable) {
-                            }
-                        } else {
-                            OrientationEventFilter.requested(method.name, args)?.let { (taskId, orientation) ->
-                                try {
-                                    onChange(taskId, orientation)
-                                } catch (_: Throwable) {
-                                    // Never let the app's side break the binder callback.
-                                }
-                            }
-                        }
-                        defaultReturn(method.returnType)
-                    }
-                }
-                val proxy = Proxy.newProxyInstance(
-                    iface.classLoader ?: TaskOrientationWatcher::class.java.classLoader,
-                    arrayOf(iface),
-                    handler
+                installListener(onChange, onStackChanged)
+            } catch (expected: Throwable) {
+                Log.w(
+                    "HinterOrientation",
+                    "task stack listener unavailable: ${expected.javaClass.simpleName}: ${expected.message}"
                 )
-                register.invoke(atm, proxy)
-                service = atm
-                listener = proxy
-                unregister = unreg
-                true
-            } catch (t: Throwable) {
-                Log.w("HinterOrientation", "task stack listener unavailable: ${t.javaClass.simpleName}: ${t.message}")
                 service = null
                 listener = null
                 unregister = null
                 false
             }
+        }
+
+        private class PreparedListener(
+            val iface: Class<*>, val atm: Any, val register: Method, val unreg: Method,
+            val endpoint: android.os.Binder, val handler: InvocationHandler
+        )
+
+        private fun installListener(
+            onChange: (taskId: Int, orientation: Int) -> Unit, onStackChanged: () -> Unit
+        ): Boolean {
+            val prepared = prepareListener(onChange, onStackChanged) ?: return false
+            val proxy = Proxy.newProxyInstance(
+                prepared.iface.classLoader ?: TaskOrientationWatcher::class.java.classLoader,
+                arrayOf(prepared.iface),
+                prepared.handler
+            )
+            prepared.register.invoke(prepared.atm, proxy)
+            service = prepared.atm
+            listener = proxy
+            unregister = prepared.unreg
+            return true
+        }
+
+        private fun prepareListener(
+            onChange: (taskId: Int, orientation: Int) -> Unit, onStackChanged: () -> Unit
+        ): PreparedListener? {
+            val iface = taskListenerInterface()
+            val atm = activityTaskManager()
+            val register = atm.javaClass.methods.firstOrNull { m ->
+                m.name == "registerTaskStackListener" && m.parameterTypes.size == 1 &&
+                    m.parameterTypes[0].isAssignableFrom(iface)
+            }
+            val unreg = if (register == null) null else atm.javaClass.methods.firstOrNull { m ->
+                m.name == "unregisterTaskStackListener" && m.parameterTypes.size == 1 &&
+                    m.parameterTypes[0].isAssignableFrom(iface)
+            }
+            val codes = if (register == null || unreg == null) null else callbackCodes(iface)
+            if (codes == null) return null
+            val (orientCodes, stackCodes) = codes
+            val endpoint = createListenerEndpoint(iface, orientCodes, stackCodes, onChange, onStackChanged)
+            val handler = createListenerHandler(endpoint, onChange, onStackChanged)
+            return PreparedListener(iface, atm, register!!, unreg!!, endpoint, handler)
+        }
+
+        private fun createListenerEndpoint(
+            iface: Class<*>, orientCodes: Set<Int>, stackCodes: Set<Int>,
+            onChange: (taskId: Int, orientation: Int) -> Unit, onStackChanged: () -> Unit
+        ): android.os.Binder = object : android.os.Binder() {
+            init { attachInterface(null, iface.name) }
+            override fun onTransact(
+                code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int
+            ): Boolean = when {
+                code in stackCodes -> {
+                    data.enforceInterface(iface.name)
+                    try {
+                        onStackChanged()
+                    } catch (_: Throwable) {
+                    }
+                    true
+                }
+                code !in orientCodes -> super.onTransact(code, data, reply, flags)
+                else -> {
+                    data.enforceInterface(iface.name)
+                    if (data.dataAvail() == TWO_INTS_BYTES) onChange(data.readInt(), data.readInt())
+                    true
+                }
+            }
+        }
+
+        private fun createListenerHandler(
+            endpoint: android.os.Binder,
+            onChange: (taskId: Int, orientation: Int) -> Unit, onStackChanged: () -> Unit
+        ): InvocationHandler = InvocationHandler { proxy, method, args ->
+            if (method.name == "asBinder") {
+                endpoint
+            } else if (method.name == "toString") {
+                "HinterTaskOrientationWatcher"
+            } else if (method.name == "hashCode") {
+                System.identityHashCode(proxy)
+            } else if (method.name == "equals") {
+                proxy === args?.firstOrNull()
+            } else {
+                if (OrientationEventFilter.stackChanged(method.name, args)) {
+                    try {
+                        onStackChanged()
+                    } catch (_: Throwable) {
+                    }
+                } else {
+                    OrientationEventFilter.requested(method.name, args)?.let { (taskId, orientation) ->
+                        try {
+                            onChange(taskId, orientation)
+                        } catch (_: Throwable) {
+                            // Never let the app's side break the binder callback.
+                        }
+                    }
+                }
+                defaultReturn(method.returnType)
+            }
+        }
+
+        private fun callbackCodes(iface: Class<*>): Pair<Set<Int>, Set<Int>>? {
+            // A Java proxy alone returns no Binder to system_server. Resolve the
+            // one-way callbacks from this device's generated AIDL stub.
+            val stub = Class.forName(iface.name + "\$Stub")
+            val orientCodes = listOf(OrientationEventFilter.REQUESTED_CALLBACK, "onTaskRequestedOrientationChanged")
+                .mapNotNull { name -> runCatching {
+                    iface.getMethod(name, Integer.TYPE, Integer.TYPE)
+                    stub.getDeclaredField("TRANSACTION_$name").apply { isAccessible = true }.getInt(null)
+                }.getOrNull() }.toSet()
+            val stackCodes = listOf(OrientationEventFilter.STACK_CHANGED_CALLBACK)
+                .mapNotNull { name -> runCatching {
+                    iface.getMethod(name)
+                    stub.getDeclaredField("TRANSACTION_$name").apply { isAccessible = true }.getInt(null)
+                }.getOrNull() }.toSet()
+            return if (orientCodes.isEmpty() && stackCodes.isEmpty()) null else orientCodes to stackCodes
         }
 
         @Synchronized
@@ -261,67 +322,69 @@ class ActivityHelper {
 
                 // Match startActivityAsUser to the device's framework interface.
                 val iamClass = activityManagerInterface()
-                var targetMethod: Method? = null
-                for (m in iamClass.getMethods()) {
-                    if (m.name != "startActivityAsUser") continue
-                    val p = m.getParameterTypes().size
-                    // look for either 10- or 11-arg variant
-                    if (p == 10 || p == 11) {
-                        targetMethod = m
-                        break
-                    }
-                }
-                if (targetMethod == null) {
-                    throw NoSuchMethodException("startActivityAsUser with expected signature not found")
-                }
+                val targetMethod = iamClass.getMethods().firstOrNull(::isStartActivityMethod)
+                    ?: throw NoSuchMethodException("startActivityAsUser with expected signature not found")
 
                 // Prepare common args
-                val invokeArgs: Array<Any?>?
-                if (targetMethod.getParameterTypes().size == 11) {
-                    // signature with userId at end
-                    val uhClass = Class.forName("android.os.UserHandle")
-                    val userCurrent = uhClass.getField("USER_CURRENT").getInt(null)
-                    invokeArgs = arrayOf<Any?>(
-                        null,  // caller token
-                        SHELL_PACKAGE,  // callingPackage
-                        intent,  // intent
-                        null,  // resolvedType
-                        null,  // resultTo
-                        null,  // resultWho
-                        0,  // requestCode
-                        0,  // startFlags (ActivityManager.START_FLAG_*, not Intent flags)
-                        null,  // profilerInfo
-                        optsBundle,  // options
-                        userCurrent // userId
-                    )
-                } else {
-                    // 10-arg signature without userId
-                    invokeArgs = arrayOf<Any?>(
-                        null,
-                        SHELL_PACKAGE,
-                        intent,
-                        null,
-                        null,
-                        null,
-                        0,
-                        0,  // startFlags (ActivityManager.START_FLAG_*, not Intent flags)
-                        null,
-                        optsBundle
-                    )
-                }
+                val invokeArgs = launchActivityArgs(targetMethod, intent, optsBundle)
 
                 // Negative ActivityManager.START_* codes indicate failure.
-                val result = targetMethod.invoke(iam, *invokeArgs)
-                if (result is Int && result < 0) {
-                    return "Error: startActivityAsUser failed on display $displayId (code=$result)"
+                val result = invokeStartActivity(targetMethod, iam, invokeArgs)
+                return if (result is Int && result < 0) {
+                    "Error: startActivityAsUser failed on display $displayId (code=$result)"
+                } else {
+                    "Launched on display $displayId"
                 }
-                return "Launched on display $displayId"
-            } catch (e: Exception) {
-                return e.stackTraceToString()
+            } catch (expected: Exception) {
+                return expected.stackTraceToString()
             } finally {
                 android.os.Binder.restoreCallingIdentity(token)
             }
         }
+
+        private fun isStartActivityMethod(m: Method): Boolean {
+            if (m.name != "startActivityAsUser") return false
+            val p = m.getParameterTypes().size
+            // look for either 10- or 11-arg variant
+            return p == START_ACTIVITY_ARGS || p == START_ACTIVITY_ARGS_FEATURE
+        }
+
+        private fun launchActivityArgs(targetMethod: Method, intent: Intent, optsBundle: Bundle?): Array<Any?> {
+            if (targetMethod.getParameterTypes().size == START_ACTIVITY_ARGS_FEATURE) {
+                // signature with userId at end
+                val uhClass = Class.forName("android.os.UserHandle")
+                val userCurrent = uhClass.getField("USER_CURRENT").getInt(null)
+                return arrayOf<Any?>(
+                    null,  // caller token
+                    SHELL_PACKAGE,  // callingPackage
+                    intent,  // intent
+                    null,  // resolvedType
+                    null,  // resultTo
+                    null,  // resultWho
+                    0,  // requestCode
+                    0,  // startFlags (ActivityManager.START_FLAG_*, not Intent flags)
+                    null,  // profilerInfo
+                    optsBundle,  // options
+                    userCurrent // userId
+                )
+            }
+            // 10-arg signature without userId
+            return arrayOf<Any?>(
+                null,
+                SHELL_PACKAGE,
+                intent,
+                null,
+                null,
+                null,
+                0,
+                0,  // startFlags (ActivityManager.START_FLAG_*, not Intent flags)
+                null,
+                optsBundle
+            )
+        }
+
+        private fun invokeStartActivity(targetMethod: Method, iam: Any, args: Array<Any?>): Any? =
+            Reflect.call(targetMethod, iam, args)
 
         /**
          * Sends [pkg]'s task(s) to the back of the main display: hidden behind
@@ -336,47 +399,70 @@ class ActivityHelper {
          * behind it. Last resort: the home screen. Reports which path ran.
          */
         fun movePackageTaskToBack(context: Context, pkg: String?, frontTaskId: Int? = null): String {
-            val mine = try {
-                tasksOf(context, pkg ?: return "no package").map { it.taskId }
-            } catch (e: Exception) {
-                return "task lookup failed for $pkg: ${e.javaClass.simpleName}"
+            val lookup = lookupTaskIds(context, pkg)
+            return when {
+                lookup.error != null -> lookup.error
+                else -> {
+                    val mine = lookup.ids.orEmpty()
+                    // 1) IActivityManager.moveTaskToBack(taskId) - legacy, removed on newer builds.
+                    val legacy = moveTaskToBackLegacy(mine)
+                    if (legacy != null) legacy else {
+                        // 2) Bring the task that belongs in front back to the front.
+                        val front = frontTaskId?.takeIf { it !in mine } ?: frontTaskOnMainScreen(context, pkg)
+                        if (front != null) bringFrontToMain(context, front)
+                        else "no other task on the main screen; ${goHome(context)}"
+                    }
+                }
             }
-            if (mine.isEmpty()) return "no running task found for $pkg"
+        }
 
-            // 1) IActivityManager.moveTaskToBack(taskId) - legacy, removed on newer builds.
-            try {
-                val m = activityManagerInterface().methods.firstOrNull {
-                    it.name == "moveTaskToBack" && it.parameterTypes.singleOrNull() == Int::class.javaPrimitiveType &&
-                        it.returnType == Boolean::class.javaPrimitiveType
-                }
-                if (m != null) {
-                    val iam = activityManager()
-                    var any = false
-                    for (id in mine) if (m.invoke(iam, id) as Boolean) any = true
-                    if (any) return "moveTaskToBack(${mine.joinToString()}) -> true"
-                }
-            } catch (_: Throwable) {
-            }
+        private class TaskIds(val ids: List<Int>?, val error: String?)
 
-            // 2) Bring the task that belongs in front back to the front.
-            val front = frontTaskId?.takeIf { it !in mine } ?: frontTaskOnMainScreen(context, pkg)
-            if (front != null) {
-                // The switch back normally plays Android's app-switch animation and
-                // can show a starting window (splash or old snapshot) of the task
-                // coming back: the grey blink. Ask for neither; if Android refuses,
-                // step down to no animation only, then to a plain switch.
-                val r = try {
-                    val atm = activityTaskManager()
-                    val m = atm.javaClass.methods.firstOrNull { it.name == "moveTaskToFront" && it.parameterTypes.size == 5 }
-                    if (m == null) "err no moveTaskToFront on this Android build"
-                    else switchToFront(atm, m, front, quietSwitchOptions(context))
-                } catch (e: Throwable) {
-                    "err ${e.javaClass.simpleName}: ${e.message}"
-                }
-                if (r.startsWith("ok")) return "task $front brought back in front of it, ${r.removePrefix("ok, ")}"
-                return "moving task $front to the front failed ($r); ${goHome(context)}"
+        private fun lookupTaskIds(context: Context, pkg: String?): TaskIds {
+            if (pkg == null) return TaskIds(null, "no package")
+            return try {
+                val ids = tasksOf(context, pkg).map { it.taskId }
+                if (ids.isEmpty()) TaskIds(null, "no running task found for $pkg")
+                else TaskIds(ids, null)
+            } catch (expected: Exception) {
+                TaskIds(null, "task lookup failed for $pkg: ${expected.javaClass.simpleName}")
             }
-            return "no other task on the main screen; ${goHome(context)}"
+        }
+
+        private fun moveTaskToBackLegacy(mine: List<Int>): String? = try {
+            val m = activityManagerInterface().methods.firstOrNull {
+                it.name == "moveTaskToBack" && it.parameterTypes.singleOrNull() == Int::class.javaPrimitiveType &&
+                    it.returnType == Boolean::class.javaPrimitiveType
+            }
+            if (m == null) {
+                null
+            } else {
+                val iam = activityManager()
+                var any = false
+                for (id in mine) if (m.invoke(iam, id) as Boolean) any = true
+                if (any) "moveTaskToBack(${mine.joinToString()}) -> true" else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+
+        private fun bringFrontToMain(context: Context, front: Int): String {
+            // The switch back normally plays Android's app-switch animation and
+            // can show a starting window (splash or old snapshot) of the task
+            // coming back: the grey blink. Ask for neither; if Android refuses,
+            // step down to no animation only, then to a plain switch.
+            val r = try {
+                val atm = activityTaskManager()
+                val m = atm.javaClass.methods.firstOrNull {
+                    it.name == "moveTaskToFront" && it.parameterTypes.size == MOVE_TO_FRONT_ARGS
+                }
+                if (m == null) "err no moveTaskToFront on this Android build"
+                else switchToFront(atm, m, front, quietSwitchOptions(context))
+            } catch (expected: Throwable) {
+                "err ${expected.javaClass.simpleName}: ${expected.message}"
+            }
+            return if (r.startsWith("ok")) "task $front brought back in front of it, ${r.removePrefix("ok, ")}"
+            else "moving task $front to the front failed ($r); ${goHome(context)}"
         }
 
         /**
@@ -391,7 +477,7 @@ class ActivityHelper {
             context: Context, noStartingWindow: Boolean = false, launchDisplayId: Int? = null
         ): android.os.Bundle? = try {
             val m = android.app.ActivityOptions::class.java.methods.firstOrNull {
-                it.name == "makeCustomTaskAnimation" && it.parameterTypes.size == 6
+                it.name == "makeCustomTaskAnimation" && it.parameterTypes.size == TASK_ANIMATION_ARGS
             }
             val opts = if (m != null) m.invoke(null, context, 0, 0, null, null, null) as android.app.ActivityOptions
             else android.app.ActivityOptions.makeCustomAnimation(context, 0, 0)
@@ -417,7 +503,9 @@ class ActivityHelper {
          */
         private fun quietSwitchOptions(context: Context): List<Pair<String, android.os.Bundle?>> {
             val out = ArrayList<Pair<String, android.os.Bundle?>>()
-            noAnimationOptions(context, noStartingWindow = true)?.let { out += "no animation, no starting window" to it }
+            noAnimationOptions(context, noStartingWindow = true)?.let {
+                out += "no animation, no starting window" to it
+            }
             noAnimationOptions(context)?.let { out += "no animation" to it }
             out += "animated" to null
             return out
@@ -428,15 +516,17 @@ class ActivityHelper {
          * quietest [options] Android accepts. Returns "ok, <how>" (with what was
          * refused on the way) or "err <why>".
          */
-        private fun switchToFront(atm: Any, toFront: Method, taskId: Int, options: List<Pair<String, android.os.Bundle?>>): String {
+        private fun switchToFront(
+            atm: Any, toFront: Method, taskId: Int, options: List<Pair<String, android.os.Bundle?>>
+        ): String {
             val refused = ArrayList<String>()
             for ((how, opts) in options) {
                 try {
                     toFront.invoke(atm, null, SHELL_PACKAGE, taskId, 0, opts)
                     return if (refused.isEmpty()) "ok, $how" else "ok, $how (refused: ${refused.joinToString("; ")})"
-                } catch (e: Throwable) {
-                    val c = (e as? InvocationTargetException)?.targetException ?: e
-                    refused += "$how: ${c.javaClass.simpleName}: ${c.message}".take(120)
+                } catch (expected: Throwable) {
+                    val c = (expected as? InvocationTargetException)?.targetException ?: expected
+                    refused += "$how: ${c.javaClass.simpleName}: ${c.message}".take(REFUSAL_CHARS)
                 }
             }
             return "err ${refused.joinToString("; ")}"
@@ -449,9 +539,11 @@ class ActivityHelper {
         fun frontTaskOnMainScreen(context: Context, exceptPkg: String?): Int? {
             val onMain = try {
                 @Suppress("DEPRECATION")
-                (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getRunningTasks(100)
+                (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getRunningTasks(MAX_TASKS)
                     .filter { displayOf(it) == Display.DEFAULT_DISPLAY }
-                    .filter { it.baseActivity?.packageName != exceptPkg && it.baseIntent.component?.packageName != exceptPkg }
+                    .filter {
+                        it.baseActivity?.packageName != exceptPkg && it.baseIntent.component?.packageName != exceptPkg
+                    }
             } catch (_: Exception) {
                 return null
             }
@@ -468,7 +560,8 @@ class ActivityHelper {
                 null
             } ?: return "home screen not found"
             val r = launchActivityOnDisplayID(home, Display.DEFAULT_DISPLAY)
-            return if (r.startsWith("Launched")) "went to the home screen" else "going home failed: ${r.lineSequence().firstOrNull()}"
+            return if (r.startsWith("Launched")) "went to the home screen" else "going home failed: " +
+                "${r.lineSequence().firstOrNull()}"
         }
 
         // Context services expose SDK wrappers, not the shell's Binder interfaces. Never cache a proxy.
@@ -516,26 +609,42 @@ class ActivityHelper {
         @Suppress("DEPRECATION")
         private fun tasksOf(context: Context, pkg: String): List<ActivityManager.RunningTaskInfo> {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            return am.getRunningTasks(100).filter {
+            return am.getRunningTasks(MAX_TASKS).filter {
                 it.baseActivity?.packageName == pkg || it.baseIntent.component?.packageName == pkg
             }
         }
 
         /** Unlike topAppOnDisplayResult, include tasks that are not visible yet. */
         fun rehomeTaskDisplay(context: Context, pkg: String, oldId: Int, newId: Int): Int {
-            if (pkg.isBlank() || oldId <= 0 || newId <= 0 || oldId == newId) return -1
-            val tasks = tasksOfAllOrNull(context) ?: return -1
-            var found = -1
-            for (task in tasks) {
-                if (task.baseActivity?.packageName != pkg && task.baseIntent.component?.packageName != pkg &&
-                    task.topActivity?.packageName != pkg) continue
-                val id = intField(task, "displayId") ?: return -1
-                if (id != oldId && id != newId) continue
-                if (found != -1 && found != id) return -1
-                found = id
-            }
-            return found
+            val invalid = pkg.isBlank() || oldId <= 0 || newId <= 0
+            if (invalid || oldId == newId) return -1
+            return tasksOfAllOrNull(context)?.let { scanRehome(it, pkg, oldId, newId) } ?: -1
         }
+
+        private fun scanRehome(
+            tasks: List<ActivityManager.RunningTaskInfo>, pkg: String, oldId: Int, newId: Int
+        ): Int {
+            var found = -1
+            var result: Int? = null
+            for (task in tasks) {
+                if (taskMatchesPackage(task, pkg)) {
+                    val id = intField(task, "displayId")
+                    val onDisplay = id == oldId || id == newId
+                    val otherFound = found != -1 && found != id
+                    val conflict = id != null && onDisplay && otherFound
+                    if (id == null || conflict) {
+                        result = -1
+                        break
+                    }
+                    if (onDisplay) found = id!!
+                }
+            }
+            return result ?: found
+        }
+
+        private fun taskMatchesPackage(t: ActivityManager.RunningTaskInfo, pkg: String): Boolean =
+            t.baseActivity?.packageName == pkg || t.baseIntent.component?.packageName == pkg ||
+                t.topActivity?.packageName == pkg
 
         private fun displayOf(task: ActivityManager.RunningTaskInfo): Int =
             intField(task, "displayId") ?: Display.DEFAULT_DISPLAY
@@ -565,14 +674,17 @@ class ActivityHelper {
          * Distinguishes "Binder unreadable" from "readable, no visible task on display".
          */
         fun topAppOnDisplayResult(context: Context, displayId: Int): TopAppResult {
-            val all = tasksOfAllOrNull(context) ?: return TopAppResult(readable = false, pkg = null)
+            val all = tasksOfAllOrNull(context)
+            if (all == null) return TopAppResult(readable = false, pkg = null)
             val top = all.firstOrNull {
                 intField(it, "displayId") == displayId && boolField(it, "isVisible") != false
-            } ?: return TopAppResult(readable = true, pkg = null)
-            val pkg = top.topActivity?.packageName
-                ?: top.baseActivity?.packageName
-                ?: top.baseIntent.component?.packageName
-            return TopAppResult(readable = true, pkg = pkg)
+            }
+            return if (top == null) TopAppResult(readable = true, pkg = null) else {
+                val pkg = top.topActivity?.packageName
+                    ?: top.baseActivity?.packageName
+                    ?: top.baseIntent.component?.packageName
+                TopAppResult(readable = true, pkg = pkg)
+            }
         }
 
         /** Package name of the top visible task on [displayId] via fast Binder lookup, or null. */
@@ -588,14 +700,19 @@ class ActivityHelper {
          * stack changes are only hints, the real top activity is read here.
          */
         fun topActivityOnDisplayResult(context: Context, displayId: Int): TopActivityResult {
-            val all = tasksOfAllOrNull(context) ?: return TopActivityResult(readable = false, packageName = null, activityName = null)
+            val all = tasksOfAllOrNull(context)
+            if (all == null) return TopActivityResult(readable = false, packageName = null, activityName = null)
             val top = all.firstOrNull {
                 intField(it, "displayId") == displayId && boolField(it, "isVisible") != false
-            } ?: return TopActivityResult(readable = true, packageName = null, activityName = null)
-            val component = top.topActivity ?: top.baseActivity ?: top.baseIntent.component
-            val pkg = component?.packageName
-            val activity = component?.className
-            return TopActivityResult(readable = true, packageName = pkg, activityName = activity)
+            }
+            return if (top == null) {
+                TopActivityResult(readable = true, packageName = null, activityName = null)
+            } else {
+                val component = top.topActivity ?: top.baseActivity ?: top.baseIntent.component
+                val pkg = component?.packageName
+                val activity = component?.className
+                TopActivityResult(readable = true, packageName = pkg, activityName = activity)
+            }
         }
 
         /**
@@ -606,6 +723,12 @@ class ActivityHelper {
          */
         fun quietLaunchOptions(context: Context, displayId: Int): Bundle? =
             noAnimationOptions(context, launchDisplayId = displayId)
+
+        /** Shared inputs of one existing-task move lookup, used for each candidate task. */
+        private class ExistingMove(
+            val atm: Any, val m: Method, val all: List<ActivityManager.RunningTaskInfo>,
+            val displayId: Int, val moved: MutableList<String>
+        )
 
         /**
          * If [pkg] already runs on another display (usually in the background of
@@ -619,32 +742,50 @@ class ActivityHelper {
             val elsewhere = tasksOf(context, pkg).filter { displayOf(it) != displayId }
             if (elsewhere.isEmpty()) return null
             val atm = activityTaskManager()
-            val m = atm.javaClass.methods.firstOrNull { it.name == "moveRootTaskToDisplay" && it.parameterTypes.size == 2 }
-                ?: atm.javaClass.methods.firstOrNull { it.name == "moveStackToDisplay" && it.parameterTypes.size == 2 }
-                ?: return "existing task not moved: no moveRootTaskToDisplay on this Android build"
-            val all = tasksOfAll(context)
             val moved = ArrayList<String>()
-            for (t in elsewhere) {
-                // TaskInfo has no rootTaskId field; parentTaskId is the root task
-                // a nested task sits in (-1 when the task is its own root). A
-                // nested task is moved by moving its root - but only when no
-                // other app shares that root (split screen, desktop container),
-                // or it would drag those apps along.
-                val parent = intField(t, "parentTaskId")
-                val root = if (parent != null && parent > 0 && parent != t.taskId) parent else t.taskId
-                if (root != t.taskId) {
-                    val others = all.count { it.taskId != t.taskId && intField(it, "parentTaskId") == root }
-                    if (others > 0) return "existing task ${t.taskId} not moved: its root task $root holds $others other task(s)"
-                }
-                try {
-                    m.invoke(atm, root, displayId)
-                    moved += if (root == t.taskId) "${t.taskId}" else "${t.taskId} (root $root)"
-                } catch (e: InvocationTargetException) {
-                    val c = e.targetException
-                    return "existing task ${t.taskId} (root $root) not moved: ${c.javaClass.simpleName}: ${c.message}"
+            val outcome = findMoveRootTaskMethod(atm)?.let { m ->
+                val all = tasksOfAll(context)
+                val existing = ExistingMove(atm, m, all, displayId, moved)
+                elsewhere.firstNotNullOfOrNull { moveOneExistingTask(existing, it) }
+                    ?: "moved running task ${moved.joinToString()} from display ${displayOf(elsewhere.first())}"
+            } ?: "existing task not moved: no moveRootTaskToDisplay on this Android build"
+            return outcome
+        }
+
+        private fun findMoveRootTaskMethod(atm: Any): Method? =
+            atm.javaClass.methods.firstOrNull {
+                it.name == "moveRootTaskToDisplay" && it.parameterTypes.size == 2
+            } ?: atm.javaClass.methods.firstOrNull { it.name == "moveStackToDisplay" && it.parameterTypes.size == 2 }
+
+        private fun moveOneExistingTask(
+            existing: ExistingMove, t: ActivityManager.RunningTaskInfo
+        ): String? {
+            val atm = existing.atm
+            val m = existing.m
+            val all = existing.all
+            val displayId = existing.displayId
+            val moved = existing.moved
+            // TaskInfo has no rootTaskId field; parentTaskId is the root task
+            // a nested task sits in (-1 when the task is its own root). A
+            // nested task is moved by moving its root - but only when no
+            // other app shares that root (split screen, desktop container),
+            // or it would drag those apps along.
+            val parent = intField(t, "parentTaskId")
+            val root = if (parent != null && parent > 0 && parent != t.taskId) parent else t.taskId
+            if (root != t.taskId) {
+                val others = all.count { it.taskId != t.taskId && intField(it, "parentTaskId") == root }
+                if (others > 0) {
+                    return "existing task ${t.taskId} not moved: its root task $root holds $others other task(s)"
                 }
             }
-            return "moved running task ${moved.joinToString()} from display ${displayOf(elsewhere.first())}"
+            return try {
+                m.invoke(atm, root, displayId)
+                moved += if (root == t.taskId) "${t.taskId}" else "${t.taskId} (root $root)"
+                null
+            } catch (e: InvocationTargetException) {
+                val c = e.targetException
+                "existing task ${t.taskId} (root $root) not moved: ${c.javaClass.simpleName}: ${c.message}"
+            }
         }
 
         /**
@@ -671,21 +812,60 @@ class ActivityHelper {
             val all = tasksOfAllOrNull(context) ?: return null
             val mine = all.filter { it.baseActivity?.packageName == pkg || it.baseIntent.component?.packageName == pkg }
             val pick = QuietAdd.pick(
-                mine.map { QuietAdd.Task(it.taskId, displayOf(it), boolField(it, "isVisible"), intField(it, "parentTaskId")) },
+                mine.map { QuietAdd.Task(
+                    it.taskId, displayOf(it), boolField(it, "isVisible"), intField(it, "parentTaskId")
+                ) },
                 displayId
             )
             val taskId = pick.taskId
-            if (taskId == null) {
-                return if (mine.isEmpty()) null else MoveIn(false, "ADD_R not used: ${pick.why}")
+            return if (taskId == null) {
+                if (mine.isEmpty()) null else MoveIn(false, "ADD_R not used: ${pick.why}")
+            } else {
+                startQuietMove(QuietMove(context, pkg, displayId, all, pick.why, taskId), mine)
             }
+        }
+
+        private class RecentsLauncher(val atm: Any?, val fromRecents: Method?, val error: String?)
+
+        private fun recentsLauncher(): RecentsLauncher {
             val atm = try {
                 activityTaskManager()
-            } catch (e: Throwable) {
-                return MoveIn(false, "ADD_R skipped: no activity task manager (${e.javaClass.simpleName})")
+            } catch (expected: Throwable) {
+                return RecentsLauncher(
+                    null, null, "ADD_R skipped: no activity task manager (${expected.javaClass.simpleName})"
+                )
             }
             val fromRecents = atm.javaClass.methods.firstOrNull {
                 it.name == "startActivityFromRecents" && it.parameterTypes.size == 2
-            } ?: return MoveIn(false, "ADD_R unavailable (no startActivityFromRecents on this Android build)")
+            }
+            return if (fromRecents == null) {
+                RecentsLauncher(null, null, "ADD_R unavailable (no startActivityFromRecents on this Android build)")
+            } else {
+                RecentsLauncher(atm, fromRecents, null)
+            }
+        }
+
+        private class QuietMove(
+            val context: Context, val pkg: String, val displayId: Int,
+            val all: List<ActivityManager.RunningTaskInfo>, val why: String, val taskId: Int
+        )
+
+        private class QuietLaunch(
+            val atm: Any, val fromRecents: Method, val wasVisible: Boolean,
+            val prevDisplayId: Int, val options: List<Pair<String, android.os.Bundle?>>
+        )
+
+        private fun startQuietMove(
+            move: QuietMove, mine: List<ActivityManager.RunningTaskInfo>
+        ): MoveIn {
+            val context = move.context
+            val displayId = move.displayId
+            val taskId = move.taskId
+            val launcher = recentsLauncher()
+            val error = launcher.error
+            if (error != null) return MoveIn(false, error)
+            val atm = launcher.atm!!
+            val fromRecents = launcher.fromRecents!!
             // 1.9.0: move the running task to its new display BEFORE bringing the task
             // under it forward on the previous display. Running UNDER_R first can push
             // a live full-screen game into PAUSING / lose mFocusedApp on Display 0 right
@@ -695,45 +875,88 @@ class ActivityHelper {
             val prevDisplayId = displayOf(picked)
             // Only the quiet options: an animated switch would lay the grey again,
             // so when both are refused the old path runs instead.
+            val options = quietOptions(context, displayId)
+            return if (options.isEmpty()) {
+                MoveIn(false, "ADD_R skipped: no quiet launch options")
+            } else {
+                runQuietMove(move, QuietLaunch(atm, fromRecents, wasVisible, prevDisplayId, options))
+            }
+        }
+
+        private fun quietOptions(
+            context: Context, launchDisplayId: Int? = null
+        ): List<Pair<String, android.os.Bundle?>> {
             val options = ArrayList<Pair<String, android.os.Bundle?>>()
-            noAnimationOptions(context, noStartingWindow = true, launchDisplayId = displayId)
+            noAnimationOptions(context, noStartingWindow = true, launchDisplayId = launchDisplayId)
                 ?.let { options += "no animation, no starting window" to it }
-            noAnimationOptions(context, launchDisplayId = displayId)?.let { options += "no animation" to it }
-            if (options.isEmpty()) return MoveIn(false, "ADD_R skipped: no quiet launch options")
-            val refused = ArrayList<String>()
+            noAnimationOptions(context, launchDisplayId = launchDisplayId)
+                ?.let { options += "no animation" to it }
+            return options
+        }
+
+        private data class RecentsAttempt(val how: String?, val res: Int?)
+
+        private fun tryRecentsLaunch(
+            atm: Any, fromRecents: Method, taskId: Int,
+            options: List<Pair<String, android.os.Bundle?>>, refused: MutableList<String>
+        ): RecentsAttempt {
             var how: String? = null
             var res: Int? = null
-            val t0 = SystemClock.uptimeMillis()
             for ((name, opts) in options) {
                 try {
                     res = fromRecents.invoke(atm, taskId, opts) as Int
                     how = name
                     break
-                } catch (e: Throwable) {
-                    val c = (e as? InvocationTargetException)?.targetException ?: e
-                    refused += "$name: ${c.javaClass.simpleName}: ${c.message}".take(120)
+                } catch (expected: Throwable) {
+                    val c = (expected as? InvocationTargetException)?.targetException ?: expected
+                    refused += "$name: ${c.javaClass.simpleName}: ${c.message}".take(REFUSAL_CHARS)
                 }
             }
+            return RecentsAttempt(how, res)
+        }
+
+        private fun runQuietMove(move: QuietMove, launch: QuietLaunch): MoveIn {
+            val context = move.context
+            val pkg = move.pkg
+            val displayId = move.displayId
+            val all = move.all
+            val why = move.why
+            val taskId = move.taskId
+            val atm = launch.atm
+            val fromRecents = launch.fromRecents
+            val wasVisible = launch.wasVisible
+            val prevDisplayId = launch.prevDisplayId
+            val options = launch.options
+            val refused = ArrayList<String>()
+            val t0 = SystemClock.uptimeMillis()
+            val attempt = tryRecentsLaunch(atm, fromRecents, taskId, options, refused)
             val refusedNote = if (refused.isEmpty()) "" else " (refused: ${refused.joinToString("; ")})"
+            val how = attempt.how
             if (how == null) return MoveIn(false, "ADD_R task=$taskId refused$refusedNote")
+            val res = attempt.res
             val t1 = SystemClock.uptimeMillis()
-            var onTop = isTopOnDisplay(context, pkg, displayId)
-            while (!onTop && SystemClock.uptimeMillis() - t1 < 300) {
-                Thread.sleep(20)
-                onTop = isTopOnDisplay(context, pkg, displayId)
-            }
+            val onTop = awaitOnTop(context, pkg, displayId, t1)
             val t2 = SystemClock.uptimeMillis()
             val underLog = if (onTop && wasVisible) {
                 try {
-                    bringUnderForward(context, atm, fromRecents, all, taskId, prevDisplayId)
-                } catch (e: Throwable) {
-                    "UNDER_R failed: ${e.javaClass.simpleName}: ${e.message}".take(160)
+                    bringUnderForward(move, launch)
+                } catch (expected: Throwable) {
+                    "UNDER_R failed: ${expected.javaClass.simpleName}: ${expected.message}".take(ERROR_CHARS)
                 }
             } else null
             val underNote = if (underLog == null) "" else "; $underLog"
-            val head = "ADD_R task=$taskId (${pick.why}) $how$refusedNote res=$res moveMs=${t1 - t0}"
+            val head = "ADD_R task=$taskId ($why) $how$refusedNote res=$res moveMs=${t1 - t0}"
             return if (onTop) MoveIn(true, "$head, on top after ${t2 - t1} ms$underNote")
             else MoveIn(false, "$head, not on top of display $displayId after ${t2 - t1} ms")
+        }
+
+        private fun awaitOnTop(context: Context, pkg: String, displayId: Int, start: Long): Boolean {
+            var onTop = isTopOnDisplay(context, pkg, displayId)
+            while (!onTop && SystemClock.uptimeMillis() - start < ON_TOP_WAIT_MS) {
+                Thread.sleep(ON_TOP_POLL_MS)
+                onTop = isTopOnDisplay(context, pkg, displayId)
+            }
+            return onTop
         }
 
         /**
@@ -746,10 +969,11 @@ class ActivityHelper {
          * bubble's black cover. Refused or not in front in time: the add goes
          * on as before. Returns the log text.
          */
-        private fun bringUnderForward(
-            context: Context, atm: Any, fromRecents: Method,
-            all: List<ActivityManager.RunningTaskInfo>, taskId: Int, display: Int
-        ): String {
+        private fun bringUnderForward(move: QuietMove, launch: QuietLaunch): String {
+            val context = move.context
+            val all = move.all
+            val taskId = move.taskId
+            val display = launch.prevDisplayId
             val under = QuietAdd.under(
                 all.map {
                     QuietAdd.Other(
@@ -760,37 +984,49 @@ class ActivityHelper {
                 },
                 taskId, display
             )
-            val id = under.taskId ?: return "UNDER_R not used: ${under.why}"
-            val options = ArrayList<Pair<String, android.os.Bundle?>>()
-            noAnimationOptions(context, noStartingWindow = true)?.let { options += "no animation, no starting window" to it }
-            noAnimationOptions(context)?.let { options += "no animation" to it }
-            if (options.isEmpty()) return "UNDER_R skipped: no quiet launch options (${under.why})"
-            val refused = ArrayList<String>()
-            var how: String? = null
-            var res: Int? = null
-            val t0 = SystemClock.uptimeMillis()
-            for ((name, opts) in options) {
-                try {
-                    res = fromRecents.invoke(atm, id, opts) as Int
-                    how = name
-                    break
-                } catch (e: Throwable) {
-                    val c = (e as? InvocationTargetException)?.targetException ?: e
-                    refused += "$name: ${c.javaClass.simpleName}: ${c.message}".take(120)
+            val id = under.taskId
+            return if (id == null) {
+                "UNDER_R not used: ${under.why}"
+            } else {
+                val options = quietOptions(context)
+                if (options.isEmpty()) {
+                    "UNDER_R skipped: no quiet launch options (${under.why})"
+                } else {
+                    runUnderForward(move, launch, id, under.why, options)
                 }
             }
+        }
+
+        private fun runUnderForward(
+            move: QuietMove, launch: QuietLaunch, id: Int, why: String,
+            options: List<Pair<String, android.os.Bundle?>>
+        ): String {
+            val context = move.context
+            val atm = launch.atm
+            val fromRecents = launch.fromRecents
+            val display = launch.prevDisplayId
+            val refused = ArrayList<String>()
+            val t0 = SystemClock.uptimeMillis()
+            val attempt = tryRecentsLaunch(atm, fromRecents, id, options, refused)
             val refusedNote = if (refused.isEmpty()) "" else " (refused: ${refused.joinToString("; ")})"
-            if (how == null) return "UNDER_R ${under.why}: refused$refusedNote"
+            val how = attempt.how
+            if (how == null) return "UNDER_R $why: refused$refusedNote"
+            val res = attempt.res
             val t1 = SystemClock.uptimeMillis()
+            val front = awaitUnderFront(context, display, id, t1)
+            val t2 = SystemClock.uptimeMillis()
+            val head = "UNDER_R $why: $how$refusedNote res=$res moveMs=${t1 - t0}"
+            return if (front) "$head, in front after ${t2 - t1} ms" else "$head, not in front after ${t2 - t1} ms"
+        }
+
+        private fun awaitUnderFront(context: Context, display: Int, id: Int, start: Long): Boolean {
             fun inFront() = tasksOfAllOrNull(context)?.firstOrNull { displayOf(it) == display }?.taskId == id
             var front = inFront()
-            while (!front && SystemClock.uptimeMillis() - t1 < 300) {
-                Thread.sleep(20)
+            while (!front && SystemClock.uptimeMillis() - start < ON_TOP_WAIT_MS) {
+                Thread.sleep(ON_TOP_POLL_MS)
                 front = inFront()
             }
-            val t2 = SystemClock.uptimeMillis()
-            val head = "UNDER_R ${under.why}: $how$refusedNote res=$res moveMs=${t1 - t0}"
-            return if (front) "$head, in front after ${t2 - t1} ms" else "$head, not in front after ${t2 - t1} ms"
+            return front
         }
 
         /**
@@ -810,85 +1046,160 @@ class ActivityHelper {
          * Never throws; the bubble falls back to the black cover on any failure.
          */
         fun snapshotOfFront(context: Context, pkg: String): Snapshot {
-            val all = tasksOfAllOrNull(context) ?: return Snapshot(null, "SNAP not used: tasks unreadable")
-            val t = all.firstOrNull {
-                displayOf(it) == Display.DEFAULT_DISPLAY && boolField(it, "isVisible") != false &&
-                    (it.baseActivity?.packageName == pkg || it.baseIntent.component?.packageName == pkg)
-            } ?: return Snapshot(null, "SNAP not used: $pkg not visible on the main screen")
+            val all = tasksOfAllOrNull(context)
+            return if (all == null) {
+                Snapshot(null, "SNAP not used: tasks unreadable")
+            } else {
+                val t = findVisibleMainTask(all, pkg)
+                if (t == null) Snapshot(null, "SNAP not used: $pkg not visible on the main screen")
+                else snapshotTask(t)
+            }
+        }
+
+        private fun findVisibleMainTask(
+            all: List<ActivityManager.RunningTaskInfo>, pkg: String
+        ): ActivityManager.RunningTaskInfo? = all.firstOrNull {
+            displayOf(it) == Display.DEFAULT_DISPLAY && boolField(it, "isVisible") != false &&
+                (it.baseActivity?.packageName == pkg || it.baseIntent.component?.packageName == pkg)
+        }
+
+        private sealed class SnapshotCapture
+        private class SnapshotCaptured(val snap: Any?, val route: String) : SnapshotCapture()
+        private class SnapshotFailure(val snapshot: Snapshot) : SnapshotCapture()
+
+        private fun snapshotTask(t: ActivityManager.RunningTaskInfo): Snapshot {
             val t0 = SystemClock.uptimeMillis()
-            val route: String
-            val snap: Any? = try {
-                val atm = activityTaskManager()
-                val getMgr = atm.javaClass.methods.firstOrNull { it.name == "getTaskSnapshotManager" && it.parameterTypes.isEmpty() }
-                val target: Any
-                if (getMgr != null) {
-                    target = getMgr.invoke(atm) ?: return Snapshot(null, "SNAP task=${t.taskId}: no snapshot service")
-                    route = "manager"
-                } else {
-                    target = atm
-                    route = "atm"
-                }
-                val m = target.javaClass.methods
-                    .filter { m ->
-                        m.name == "takeTaskSnapshot" && m.parameterTypes.isNotEmpty() &&
-                            m.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                            m.parameterTypes.drop(1).all { it == Boolean::class.javaPrimitiveType }
+            val capture = captureTaskSnapshot(t)
+            return when (capture) {
+                is SnapshotFailure -> capture.snapshot
+                is SnapshotCaptured -> {
+                    val ms = SystemClock.uptimeMillis() - t0
+                    val snap = capture.snap
+                    if (snap == null) {
+                        Snapshot(null, "SNAP task=${t.taskId} via ${capture.route}: no picture ($ms ms)")
+                    } else {
+                        readSnapshotPicture(t, snap, capture.route, ms)
                     }
-                    .maxByOrNull { it.parameterTypes.size }
-                    ?: return Snapshot(null, "SNAP unavailable via $route (no takeTaskSnapshot(int, boolean...))")
-                // taskId, then every flag false (updateCache, lowResolution, includeDecors).
-                val args = Array<Any>(m.parameterTypes.size) { i -> if (i == 0) t.taskId else false }
-                m.invoke(target, *args)
-            } catch (e: Throwable) {
-                val c = (e as? InvocationTargetException)?.targetException ?: e
-                return Snapshot(null, "SNAP task=${t.taskId} refused: ${c.javaClass.simpleName}: ${c.message}".take(200))
+                }
             }
-            val ms = SystemClock.uptimeMillis() - t0
-            if (snap == null) return Snapshot(null, "SNAP task=${t.taskId} via $route: no picture (${ms} ms)")
-            fun prop(name: String): Any? = try {
-                snap.javaClass.getMethod(name).invoke(snap)
-            } catch (_: Throwable) {
-                null
+        }
+
+        private fun captureTaskSnapshot(t: ActivityManager.RunningTaskInfo): SnapshotCapture {
+            var route = "atm"
+            return try {
+                val atm = activityTaskManager()
+                val getMgr = atm.javaClass.methods.firstOrNull {
+                    it.name == "getTaskSnapshotManager" && it.parameterTypes.isEmpty()
+                }
+                val service = getMgr?.invoke(atm)
+                if (getMgr != null && service == null) {
+                    SnapshotFailure(Snapshot(null, "SNAP task=${t.taskId}: no snapshot service"))
+                } else {
+                    val target: Any
+                    if (getMgr != null) {
+                        target = service!!
+                        route = "manager"
+                    } else {
+                        target = atm
+                        route = "atm"
+                    }
+                    val m = findTakeTaskSnapshot(target)
+                    if (m == null) {
+                        SnapshotFailure(
+                            Snapshot(null, "SNAP unavailable via $route (no takeTaskSnapshot(int, boolean...))")
+                        )
+                    } else {
+                        // taskId, then every flag false (updateCache, lowResolution, includeDecors).
+                        val args = Array<Any>(m.parameterTypes.size) { i -> if (i == 0) t.taskId else false }
+                        SnapshotCaptured(Reflect.call(m, target, args), route)
+                    }
+                }
+            } catch (expected: Throwable) {
+                val c = (expected as? InvocationTargetException)?.targetException ?: expected
+                SnapshotFailure(Snapshot(
+                    null,
+                    "SNAP task=${t.taskId} refused: ${c.javaClass.simpleName}: ${c.message}".take(SNAPSHOT_ERROR_CHARS)
+                ))
             }
+        }
+
+        private fun findTakeTaskSnapshot(target: Any): Method? = target.javaClass.methods
+            .filter { m ->
+                m.name == "takeTaskSnapshot" && m.parameterTypes.isNotEmpty() &&
+                    m.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    m.parameterTypes.drop(1).all { it == Boolean::class.javaPrimitiveType }
+            }
+            .maxByOrNull { it.parameterTypes.size }
+
+        private data class SnapshotBuffer(val buffer: HardwareBuffer?, val colorSpaceId: Int, val accessor: String)
+
+        private fun readSnapProp(snap: Any, name: String): Any? = try {
+            snap.javaClass.getMethod(name).invoke(snap)
+        } catch (_: Throwable) {
+            null
+        }
+
+        @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+        private fun bufferFromBitmap(
+            bmp: android.graphics.Bitmap, currentColorSpaceId: Int
+        ): Pair<HardwareBuffer?, Int> {
+            return try {
+                val buf = try {
+                    // A new reference to the same buffer; the bitmap wrapper is recycled below.
+                    bmp.hardwareBuffer
+                } catch (_: Throwable) {
+                    null
+                }
+                val colorSpaceId = if (currentColorSpaceId < 0) bmp.colorSpace?.id ?: -1 else currentColorSpaceId
+                buf to colorSpaceId
+            } finally {
+                try {
+                    bmp.recycle()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        private fun readSnapshotBuffer(snap: Any): SnapshotBuffer {
             // Lab6b: Android 17 no longer hands out the buffer (getHardwareBuffer
             // is gone - lab6's test: "picture without a buffer" every time); it
             // wraps it in a hardware bitmap instead (TaskSnapshot.wrapToBitmap,
             // used by TaskSnapshotConvertUtil.copyToSwBitmapReadBack). Older
             // Android: getHardwareBuffer.
-            var colorSpaceId = (prop("getColorSpace") as? android.graphics.ColorSpace)?.id ?: -1
+            var colorSpaceId = (readSnapProp(snap, "getColorSpace") as? android.graphics.ColorSpace)?.id ?: -1
             var accessor = "getHardwareBuffer"
-            var buf = prop("getHardwareBuffer") as? HardwareBuffer
-            if (buf == null && android.os.Build.VERSION.SDK_INT >= 31) {
+            var buf = readSnapProp(snap, "getHardwareBuffer") as? HardwareBuffer
+            if (buf == null && android.os.Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 accessor = "wrapToBitmap"
-                val bmp = prop("wrapToBitmap") as? android.graphics.Bitmap
+                val bmp = readSnapProp(snap, "wrapToBitmap") as? android.graphics.Bitmap
                 if (bmp != null) {
-                    try {
-                        buf = try {
-                            // A new reference to the same buffer; the bitmap wrapper is recycled below.
-                            bmp.hardwareBuffer
-                        } catch (_: Throwable) {
-                            null
-                        }
-                        if (colorSpaceId < 0) colorSpaceId = bmp.colorSpace?.id ?: -1
-                    } finally {
-                        try {
-                            bmp.recycle()
-                        } catch (_: Throwable) {
-                        }
-                    }
+                    val read = bufferFromBitmap(bmp, colorSpaceId)
+                    buf = read.first
+                    colorSpaceId = read.second
                 }
             }
+            return SnapshotBuffer(buf, colorSpaceId, accessor)
+        }
+
+        private fun readSnapshotPicture(
+            t: ActivityManager.RunningTaskInfo, snap: Any, route: String, ms: Long
+        ): Snapshot {
+            val buffer = readSnapshotBuffer(snap)
+            val buf = buffer.buffer
             if (buf == null) {
                 // Says which accessors this Android build has, for the next fix.
                 val has = snap.javaClass.methods.map { it.name }
                     .filter { it.contains("Buffer") || it.contains("Bitmap") }.distinct().sorted()
-                return Snapshot(null, "SNAP task=${t.taskId} via $route: picture without a buffer (${ms} ms; has ${has.joinToString(",")})".take(300))
+                val log = "SNAP task=${t.taskId} via $route: picture without a buffer " +
+                    "(${ms} ms; has ${has.joinToString(",")})"
+                return Snapshot(null, log.take(SNAPSHOT_LOG_CHARS))
             }
-            val rotation = (prop("getRotation") as? Int) ?: -1
+            val rotation = (readSnapProp(snap, "getRotation") as? Int) ?: -1
             return Snapshot(
                 buf,
-                "SNAP task=${t.taskId} via $route/$accessor ${buf.width}x${buf.height} rot=$rotation cs=$colorSpaceId in ${ms} ms",
-                colorSpaceId,
+                "SNAP task=${t.taskId} via $route/${buffer.accessor} ${buf.width}x${buf.height} rot=$rotation " +
+                    "cs=${buffer.colorSpaceId} in ${ms} ms",
+                buffer.colorSpaceId,
                 rotation
             )
         }
@@ -906,7 +1217,7 @@ class ActivityHelper {
         /** Every running task, or null when they could not be read (never "none" by mistake). */
         @Suppress("DEPRECATION")
         private fun tasksOfAllOrNull(context: Context): List<ActivityManager.RunningTaskInfo>? = try {
-            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getRunningTasks(100)
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getRunningTasks(MAX_TASKS)
         } catch (_: Exception) {
             null
         }
@@ -914,8 +1225,8 @@ class ActivityHelper {
         /** A home screen task (a bubble display's own launcher counts as empty). */
         private fun isHome(t: ActivityManager.RunningTaskInfo): Boolean {
             if (intField(t, "topActivityType") == 2 /* WindowConfiguration.ACTIVITY_TYPE_HOME */) return true
-            val cats = t.baseIntent.categories ?: return false
-            return Intent.CATEGORY_HOME in cats || Intent.CATEGORY_SECONDARY_HOME in cats
+            val cats = t.baseIntent.categories
+            return cats != null && (Intent.CATEGORY_HOME in cats || Intent.CATEGORY_SECONDARY_HOME in cats)
         }
 
         /**
@@ -937,7 +1248,7 @@ class ActivityHelper {
                     landed = true
                     break
                 }
-                Thread.sleep(8)
+                Thread.sleep(TASK_POLL_MS)
             }
             val waited = SystemClock.uptimeMillis() - start
             val park = movePackageTaskToBack(context, pkg, frontTaskId)
@@ -968,122 +1279,217 @@ class ActivityHelper {
          * switch back).
          */
         fun moveToMainScreenBehind(context: Context, pkg: String, displayId: Int, frontTaskId: Int?): MoveBehind {
-            val atm = try {
-                activityTaskManager()
-            } catch (e: Throwable) {
-                return MoveBehind(false, "PARK skipped: no activity task manager (${e.javaClass.simpleName})")
-            }
-            val toBottom = atm.javaClass.methods.firstOrNull {
-                it.name == "moveRootTaskToDisplayOnTopOrBottom" && it.parameterTypes.size == 3
-            }
-            val move = atm.javaClass.methods.firstOrNull { it.name == "moveRootTaskToDisplay" && it.parameterTypes.size == 2 }
-            val toFront = atm.javaClass.methods.firstOrNull { it.name == "moveTaskToFront" && it.parameterTypes.size == 5 }
-            val all = tasksOfAllOrNull(context)
-                ?: return MoveBehind(false, "PARK skipped: the running tasks could not be read")
-            fun isMine(t: ActivityManager.RunningTaskInfo) =
-                t.baseActivity?.packageName == pkg || t.baseIntent.component?.packageName == pkg
-            val mine = all.filter { isMine(it) && displayOf(it) == displayId }
-            if (mine.isEmpty()) return MoveBehind(false, "PARK skipped: no task of $pkg on display $displayId")
-            // A nested task moves with its root (TaskInfo has no rootTaskId;
-            // parentTaskId is the root, -1 = its own root) - only when no other
-            // app shares that root, or it would drag that app along.
-            val roots = LinkedHashSet<Int>()
-            for (t in mine) {
-                val parent = intField(t, "parentTaskId")
-                val root = if (parent != null && parent > 0 && parent != t.taskId) parent else t.taskId
-                if (root != t.taskId && all.any { !isMine(it) && intField(it, "parentTaskId") == root }) {
-                    return MoveBehind(false, "PARK skipped: root task $root of ${t.taskId} holds another app")
-                }
-                roots += root
-            }
-
-            fun why(e: Throwable): String {
-                val c = (e as? InvocationTargetException)?.targetException ?: e
-                return "${c.javaClass.simpleName}: ${c.message}".take(160)
-            }
-
-            // The app's own task ids next to the roots that are moved, so the log
-            // shows when a container (not the app's task itself) was moved.
-            val tasks = "task=${mine.joinToString(",") { it.taskId.toString() }} root=${roots.joinToString(",")}"
+            val infra = parkInfra()
+            val targets = if (infra.error != null) null else parkTargets(context, pkg, displayId)
+            val error = infra.error ?: targets?.error
+            if (error != null) return MoveBehind(false, error)
+            val atm = infra.atm!!
+            val roots = targets!!.roots!!
+            val tasks = targets.tasks!!
             // Prepared before any move, so nothing slow sits between the calls.
             val switches = quietSwitchOptions(context)
+            val target = ParkTarget(context, pkg, displayId, frontTaskId)
+            val bottom = parkBottomToMain(
+                target, ParkMoves(atm, infra.toBottom, infra.toFront, roots, switches), tasks
+            )
+            return bottom.done ?: parkFrontToMain(
+                target, ParkMoves(atm, infra.move, infra.toFront, roots, switches), tasks, bottom.prefix
+            )
+        }
 
-            /**
-             * Reads the outcome: ok when no task other than a launcher is left on
-             * the display (another app's task, e.g. a browser or ad the app
-             * opened, would land in FRONT of the main screen when the display
-             * goes) and the app is not in front of the main screen.
-             */
-            fun check(): Pair<Boolean, String> {
-                val after = tasksOfAllOrNull(context) ?: return false to "after=unreadable"
-                val left = after.count { displayOf(it) == displayId && !isHome(it) }
-                // getRunningTasks lists focused-visible, visible, then invisible
-                // tasks, so the first one on display 0 is the one in front.
-                val top = after.firstOrNull { displayOf(it) == Display.DEFAULT_DISPLAY }
-                val topMine = top != null && isMine(top)
-                val text = "leftOnVd=$left topOnD0=${top?.taskId ?: "none"}${if (topMine) " (the app)" else ""}"
-                return (left == 0 && !topMine) to text
+        private class ParkInfra(
+            val atm: Any?, val toBottom: Method?, val move: Method?, val toFront: Method?, val error: String?
+        )
+
+        private class ParkTargets(val roots: LinkedHashSet<Int>?, val tasks: String?, val error: String?)
+
+        private class ParkBottomResult(val done: MoveBehind?, val prefix: String)
+
+        private fun parkInfra(): ParkInfra {
+            val atm = try {
+                activityTaskManager()
+            } catch (expected: Throwable) {
+                return ParkInfra(
+                    null, null, null, null,
+                    "PARK skipped: no activity task manager (${expected.javaClass.simpleName})"
+                )
             }
+            val toBottom = atm.javaClass.methods.firstOrNull {
+                it.name == "moveRootTaskToDisplayOnTopOrBottom" && it.parameterTypes.size == MOVE_ROOT_TASK_ARGS
+            }
+            val move = atm.javaClass.methods.firstOrNull {
+                it.name == "moveRootTaskToDisplay" && it.parameterTypes.size == 2
+            }
+            val toFront = atm.javaClass.methods.firstOrNull {
+                it.name == "moveTaskToFront" && it.parameterTypes.size == MOVE_TO_FRONT_ARGS
+            }
+            return ParkInfra(atm, toBottom, move, toFront, null)
+        }
 
-            // PARK_C: straight to the bottom of the main screen.
-            val prefix: String
-            if (toBottom != null) {
-                val t0 = SystemClock.uptimeMillis()
-                var res = "ok"
-                var moved = 0
-                for (r in roots) {
-                    try {
-                        toBottom.invoke(atm, r, Display.DEFAULT_DISPLAY, false)
-                        moved++
-                    } catch (e: Throwable) {
-                        res = "err ${why(e)}"
+        private fun isMineTask(t: ActivityManager.RunningTaskInfo, pkg: String): Boolean =
+            t.baseActivity?.packageName == pkg || t.baseIntent.component?.packageName == pkg
+
+        private fun parkTargets(context: Context, pkg: String, displayId: Int): ParkTargets {
+            val all = tasksOfAllOrNull(context)
+                ?: return ParkTargets(null, null, "PARK skipped: the running tasks could not be read")
+            val mine = all.filter { isMineTask(it, pkg) && displayOf(it) == displayId }
+            var error: String? = if (mine.isEmpty()) "PARK skipped: no task of $pkg on display $displayId" else null
+            var roots: LinkedHashSet<Int>? = null
+            if (error == null) {
+                // A nested task moves with its root (TaskInfo has no rootTaskId;
+                // parentTaskId is the root, -1 = its own root) - only when no other
+                // app shares that root, or it would drag that app along.
+                roots = LinkedHashSet()
+                for (t in mine) {
+                    val parent = intField(t, "parentTaskId")
+                    val root = if (parent != null && parent > 0 && parent != t.taskId) parent else t.taskId
+                    if (root != t.taskId && all.any { !isMineTask(it, pkg) && intField(it, "parentTaskId") == root }) {
+                        error = "PARK skipped: root task $root of ${t.taskId} holds another app"
                         break
                     }
+                    roots += root
                 }
-                val t1 = SystemClock.uptimeMillis()
-                if (moved > 0) {
-                    var (ok, state) = check()
-                    var front = ""
-                    // Not expected, but the app ended up in front: switch back.
-                    if (!ok && state.endsWith("(the app)") && frontTaskId != null && toFront != null) {
-                        front = " front=" + switchToFront(atm, toFront, frontTaskId, switches)
-                        val again = check()
-                        ok = again.first
-                        state = again.second
-                    }
-                    return MoveBehind(res == "ok" && ok, "PARK_C bottom $tasks moveMs=${t1 - t0} res=$res $state$front")
-                }
-                prefix = "PARK_C refused ($res); "
-            } else {
-                prefix = "PARK_C unavailable (no moveRootTaskToDisplayOnTopOrBottom); "
             }
+            return if (error != null) {
+                ParkTargets(null, null, error)
+            } else {
+                // The app's own task ids next to the roots that are moved, so the log
+                // shows when a container (not the app's task itself) was moved.
+                val builtRoots = roots!!
+                val taskIds = mine.joinToString(",") { it.taskId.toString() }
+                val tasks = "task=$taskIds root=${builtRoots.joinToString(",")}"
+                ParkTargets(builtRoots, tasks, null)
+            }
+        }
 
+        private fun whyMessage(e: Throwable): String {
+            val c = (e as? InvocationTargetException)?.targetException ?: e
+            return "${c.javaClass.simpleName}: ${c.message}".take(ERROR_CHARS)
+        }
+
+        /**
+         * Reads the outcome: ok when no task other than a launcher is left on
+         * the display (another app's task, e.g. a browser or ad the app
+         * opened, would land in FRONT of the main screen when the display
+         * goes) and the app is not in front of the main screen.
+         */
+        private fun checkPark(context: Context, pkg: String, displayId: Int): Pair<Boolean, String> {
+            val after = tasksOfAllOrNull(context) ?: return false to "after=unreadable"
+            val left = after.count { displayOf(it) == displayId && !isHome(it) }
+            // getRunningTasks lists focused-visible, visible, then invisible
+            // tasks, so the first one on display 0 is the one in front.
+            val top = after.firstOrNull { displayOf(it) == Display.DEFAULT_DISPLAY }
+            val topMine = top != null && isMineTask(top, pkg)
+            val text = "leftOnVd=$left topOnD0=${top?.taskId ?: "none"}${if (topMine) " (the app)" else ""}"
+            return (left == 0 && !topMine) to text
+        }
+
+        /** The screen, app and previous front task of one park-back attempt. */
+        private class ParkTarget(
+            val context: Context, val pkg: String, val displayId: Int, val frontTaskId: Int?
+        )
+
+        /** The prepared reflection methods, task roots and switch options for a park-back move. */
+        private class ParkMoves(
+            val atm: Any, val into: Method?, val toFront: Method?,
+            val roots: LinkedHashSet<Int>, val switches: List<Pair<String, android.os.Bundle?>>
+        )
+
+        private fun parkBottomToMain(
+            target: ParkTarget, tools: ParkMoves, tasks: String
+        ): ParkBottomResult {
+            val context = target.context
+            val pkg = target.pkg
+            val displayId = target.displayId
+            val frontTaskId = target.frontTaskId
+            val atm = tools.atm
+            val toBottom = tools.into
+            val toFront = tools.toFront
+            val roots = tools.roots
+            val switches = tools.switches
+            // PARK_C: straight to the bottom of the main screen.
+            if (toBottom == null) {
+                return ParkBottomResult(null, "PARK_C unavailable (no moveRootTaskToDisplayOnTopOrBottom); ")
+            }
+            val t0 = SystemClock.uptimeMillis()
+            var res = "ok"
+            var moved = 0
+            for (r in roots) {
+                try {
+                    toBottom.invoke(atm, r, Display.DEFAULT_DISPLAY, false)
+                    moved++
+                } catch (expected: Throwable) {
+                    res = "err ${whyMessage(expected)}"
+                    break
+                }
+            }
+            val t1 = SystemClock.uptimeMillis()
+            return if (moved == 0) {
+                ParkBottomResult(null, "PARK_C refused ($res); ")
+            } else {
+                var (ok, state) = checkPark(context, pkg, displayId)
+                var front = ""
+                // Not expected, but the app ended up in front: switch back.
+                val appInFront = !ok && state.endsWith("(the app)")
+                val canSwitch = appInFront && frontTaskId != null && toFront != null
+                if (canSwitch) {
+                    front = " front=" + switchToFront(atm, toFront!!, frontTaskId!!, switches)
+                    val again = checkPark(context, pkg, displayId)
+                    ok = again.first
+                    state = again.second
+                }
+                ParkBottomResult(
+                    MoveBehind(res == "ok" && ok, "PARK_C bottom $tasks moveMs=${t1 - t0} res=$res $state$front"),
+                    ""
+                )
+            }
+        }
+
+        private fun parkFrontToMain(
+            target: ParkTarget, tools: ParkMoves, tasks: String, prefix: String
+        ): MoveBehind {
+            val context = target.context
+            val pkg = target.pkg
+            val displayId = target.displayId
+            val frontTaskId = target.frontTaskId
+            val atm = tools.atm
+            val move = tools.into
+            val toFront = tools.toFront
+            val roots = tools.roots
+            val switches = tools.switches
             // PARK_B: to the front, then the previous task straight back in front.
-            if (frontTaskId == null) return MoveBehind(false, "${prefix}PARK_B skipped: no other task on the main screen")
-            if (move == null) return MoveBehind(false, "${prefix}PARK_B skipped: no moveRootTaskToDisplay on this Android build")
-            if (toFront == null) return MoveBehind(false, "${prefix}PARK_B skipped: no moveTaskToFront on this Android build")
+            val missing = when {
+                frontTaskId == null -> "PARK_B skipped: no other task on the main screen"
+                move == null -> "PARK_B skipped: no moveRootTaskToDisplay on this Android build"
+                toFront == null -> "PARK_B skipped: no moveTaskToFront on this Android build"
+                else -> null
+            }
+            if (missing != null) return MoveBehind(false, "$prefix$missing")
             val t0 = SystemClock.uptimeMillis()
             var moveRes = "ok"
             var movedAny = false
             for (r in roots) {
                 try {
-                    move.invoke(atm, r, Display.DEFAULT_DISPLAY)
+                    move!!.invoke(atm, r, Display.DEFAULT_DISPLAY)
                     movedAny = true
-                } catch (e: Throwable) {
-                    moveRes = "err ${why(e)}"
+                } catch (expected: Throwable) {
+                    moveRes = "err ${whyMessage(expected)}"
                     break
                 }
             }
             val t1 = SystemClock.uptimeMillis()
-            if (!movedAny) {
-                return MoveBehind(false, "${prefix}PARK_B $tasks prev=$frontTaskId moveMs=${t1 - t0} moveRes=$moveRes (nothing moved)")
+            return if (!movedAny) {
+                MoveBehind(
+                    false, "${prefix}PARK_B $tasks prev=$frontTaskId moveMs=${t1 - t0} moveRes=$moveRes (nothing moved)"
+                )
+            } else {
+                val front = switchToFront(atm, toFront!!, frontTaskId!!, switches)
+                val t2 = SystemClock.uptimeMillis()
+                val (ok, state) = checkPark(context, pkg, displayId)
+                val log = "${prefix}PARK_B $tasks prev=$frontTaskId moveMs=${t1 - t0} moveRes=$moveRes " +
+                    "frontMs=${t2 - t1} front=$front $state"
+                MoveBehind(moveRes == "ok" && front.startsWith("ok") && ok, log)
             }
-            val front = switchToFront(atm, toFront, frontTaskId, switches)
-            val t2 = SystemClock.uptimeMillis()
-            val (ok, state) = check()
-            val log = "${prefix}PARK_B $tasks prev=$frontTaskId moveMs=${t1 - t0} moveRes=$moveRes " +
-                "frontMs=${t2 - t1} front=$front $state"
-            return MoveBehind(moveRes == "ok" && front.startsWith("ok") && ok, log)
         }
 
         /**
@@ -1109,41 +1515,89 @@ class ActivityHelper {
             context: Context, pkg: String, displayId: Int,
             timeoutMs: Long = 1000, settleMs: Long = 400
         ): MoveFront {
+            val infra = frontInfra()
+            val targets = if (infra.error != null) null else frontTargets(context, pkg, displayId)
+            val error = infra.error ?: targets?.error
+            if (error != null) return MoveFront(false, error)
+            return finishMoveToFront(
+                FrontRequest(context, pkg, displayId, timeoutMs, settleMs),
+                infra, targets!!.mine!!
+            )
+        }
+
+        /** The screen, app and timing of one move-to-main-screen-in-front call. */
+        private class FrontRequest(
+            val context: Context, val pkg: String, val displayId: Int,
+            val timeoutMs: Long, val settleMs: Long
+        )
+
+        private class FrontInfra(val atm: Any?, val fromRecents: Method?, val error: String?)
+
+        private class FrontTargets(val mine: List<ActivityManager.RunningTaskInfo>?, val error: String?)
+
+        private class FrontLaunch(
+            val failure: MoveFront?, val results: List<String>, val how: String?, val refused: List<String>
+        )
+
+        private fun frontInfra(): FrontInfra {
             val atm = try {
                 activityTaskManager()
-            } catch (e: Throwable) {
-                return MoveFront(false, "FRONT_R skipped: no activity task manager (${e.javaClass.simpleName})")
+            } catch (expected: Throwable) {
+                return FrontInfra(
+                    null, null, "FRONT_R skipped: no activity task manager (${expected.javaClass.simpleName})"
+                )
             }
             val fromRecents = atm.javaClass.methods.firstOrNull {
                 it.name == "startActivityFromRecents" && it.parameterTypes.size == 2
-            } ?: return MoveFront(false, "FRONT_R unavailable (no startActivityFromRecents on this Android build)")
+            }
+            return FrontInfra(
+                atm, fromRecents,
+                if (fromRecents == null) {
+                    "FRONT_R unavailable (no startActivityFromRecents on this Android build)"
+                } else null
+            )
+        }
+
+        private fun frontTargets(context: Context, pkg: String, displayId: Int): FrontTargets {
             val all = tasksOfAllOrNull(context)
-                ?: return MoveFront(false, "FRONT_R skipped: the running tasks could not be read")
-            fun isMine(t: ActivityManager.RunningTaskInfo) =
-                t.baseActivity?.packageName == pkg || t.baseIntent.component?.packageName == pkg
+                ?: return FrontTargets(null, "FRONT_R skipped: the running tasks could not be read")
             // getRunningTasks lists the focused-visible task first; moving the
             // others first leaves the shown one in front.
-            val mine = all.filter { isMine(it) && displayOf(it) == displayId }
-            if (mine.isEmpty()) return MoveFront(false, "FRONT_R skipped: no task of $pkg on display $displayId")
-
-            fun check(): Pair<Int, String> {
-                val after = tasksOfAllOrNull(context) ?: return -1 to "after=unreadable"
-                val left = after.count { displayOf(it) == displayId && !isHome(it) }
-                val top = after.firstOrNull { displayOf(it) == Display.DEFAULT_DISPLAY }
-                val topMine = top != null && isMine(top)
-                return left to "leftOnVd=$left topOnD0=${top?.taskId ?: "none"}${if (topMine) " (the app)" else ""}"
+            val mine = all.filter { isMineTask(it, pkg) && displayOf(it) == displayId }
+            return if (mine.isEmpty()) {
+                FrontTargets(null, "FRONT_R skipped: no task of $pkg on display $displayId")
+            } else {
+                FrontTargets(mine, null)
             }
+        }
 
+        private fun checkFront(context: Context, pkg: String, displayId: Int): Pair<Int, String> {
+            val after = tasksOfAllOrNull(context) ?: return -1 to "after=unreadable"
+            val left = after.count { displayOf(it) == displayId && !isHome(it) }
+            val top = after.firstOrNull { displayOf(it) == Display.DEFAULT_DISPLAY }
+            val topMine = top != null && isMineTask(top, pkg)
+            return left to "leftOnVd=$left topOnD0=${top?.taskId ?: "none"}${if (topMine) " (the app)" else ""}"
+        }
+
+        private fun frontOptions(context: Context): List<Pair<String, android.os.Bundle?>> {
             // Quietest first (v1.4.6): Android's own "open app" animation slid the
             // app in over the old picture while the bubble faded out (two
             // pictures at once). Step down when Android refuses an option.
             val options = ArrayList<Pair<String, android.os.Bundle?>>()
             noAnimationOptions(context, noStartingWindow = true, launchDisplayId = Display.DEFAULT_DISPLAY)
                 ?.let { options += "no animation, no starting window" to it }
-            noAnimationOptions(context, launchDisplayId = Display.DEFAULT_DISPLAY)?.let { options += "no animation" to it }
-            options += "animated" to android.app.ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
-            val ids = mine.map { it.taskId }
-            val t0 = SystemClock.uptimeMillis()
+            noAnimationOptions(context, launchDisplayId = Display.DEFAULT_DISPLAY)?.let {
+                options += "no animation" to it
+            }
+            options += "animated" to
+                android.app.ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
+            return options
+        }
+
+        private fun launchTasksFromRecents(
+            atm: Any, fromRecents: Method, mine: List<ActivityManager.RunningTaskInfo>,
+            ids: List<Int>, options: List<Pair<String, android.os.Bundle?>>
+        ): FrontLaunch {
             val results = ArrayList<String>()
             val refused = ArrayList<String>()
             var how: String? = null
@@ -1157,33 +1611,74 @@ class ActivityHelper {
                         how = name
                         started = true
                         break
-                    } catch (e: Throwable) {
-                        val c = (e as? InvocationTargetException)?.targetException ?: e
-                        refused += "$name: ${c.javaClass.simpleName}: ${c.message}".take(120)
+                    } catch (expected: Throwable) {
+                        val c = (expected as? InvocationTargetException)?.targetException ?: expected
+                        refused += "$name: ${c.javaClass.simpleName}: ${c.message}".take(REFUSAL_CHARS)
                     }
                 }
                 if (!started) {
                     // Nothing moved yet: the caller's old path is unchanged.
-                    if (results.isEmpty()) return MoveFront(false, "FRONT_R task=${ids.joinToString(",")} refused: ${refused.joinToString("; ")}")
+                    if (results.isEmpty()) {
+                        return FrontLaunch(
+                            MoveFront(
+                                false, "FRONT_R task=${ids.joinToString(",")} refused: ${refused.joinToString("; ")}"
+                            ),
+                            results, how, refused
+                        )
+                    }
                     results += "err"
                     break
                 }
             }
-            val t1 = SystemClock.uptimeMillis()
-            var (left, state) = check()
-            while (left != 0 && SystemClock.uptimeMillis() - t1 < timeoutMs) {
-                Thread.sleep(20)
-                val again = check()
+            return FrontLaunch(null, results, how, refused)
+        }
+
+        private fun awaitFrontEmpty(
+            context: Context, pkg: String, displayId: Int, start: Long, timeoutMs: Long
+        ): Pair<Int, String> {
+            var (left, state) = checkFront(context, pkg, displayId)
+            while (left != 0 && SystemClock.uptimeMillis() - start < timeoutMs) {
+                Thread.sleep(ON_TOP_POLL_MS)
+                val again = checkFront(context, pkg, displayId)
                 left = again.first
                 state = again.second
             }
-            val t2 = SystemClock.uptimeMillis()
-            val refusedNote = if (refused.isEmpty()) "" else " (refused: ${refused.joinToString("; ")})"
-            val head = "FRONT_R task=${ids.joinToString(",")} $how$refusedNote res=${results.joinToString(",")} " +
-                "moveMs=${t1 - t0} emptyMs=${t2 - t1} $state"
-            if (left != 0) return MoveFront(false, "$head (display not empty)")
-            Thread.sleep(settleMs)
-            return MoveFront(true, "$head, then ${check().second} after $settleMs ms")
+            return left to state
+        }
+
+        private fun finishMoveToFront(
+            request: FrontRequest, infra: FrontInfra, mine: List<ActivityManager.RunningTaskInfo>
+        ): MoveFront {
+            val context = request.context
+            val pkg = request.pkg
+            val displayId = request.displayId
+            val timeoutMs = request.timeoutMs
+            val settleMs = request.settleMs
+            val atm = infra.atm!!
+            val fromRecents = infra.fromRecents!!
+            val options = frontOptions(context)
+            val ids = mine.map { it.taskId }
+            val t0 = SystemClock.uptimeMillis()
+            val launch = launchTasksFromRecents(atm, fromRecents, mine, ids, options)
+            val failure = launch.failure
+            return if (failure != null) {
+                failure
+            } else {
+                val t1 = SystemClock.uptimeMillis()
+                val (left, state) = awaitFrontEmpty(context, pkg, displayId, t1, timeoutMs)
+                val t2 = SystemClock.uptimeMillis()
+                val refusedNote = if (launch.refused.isEmpty()) "" else
+                    " (refused: ${launch.refused.joinToString("; ")})"
+                val head = "FRONT_R task=${ids.joinToString(",")} ${launch.how}$refusedNote " +
+                    "res=${launch.results.joinToString(",")} " +
+                    "moveMs=${t1 - t0} emptyMs=${t2 - t1} $state"
+                if (left != 0) {
+                    MoveFront(false, "$head (display not empty)")
+                } else {
+                    Thread.sleep(settleMs)
+                    MoveFront(true, "$head, then ${checkFront(context, pkg, displayId).second} after $settleMs ms")
+                }
+            }
         }
 
         /**
@@ -1210,39 +1705,81 @@ class ActivityHelper {
          * even that fails.
          */
         fun setDestroyOnRelease(context: Context, displayId: Int): ReleaseMode {
+            val setup = destroySetup()
+            if (setup.failure != null) return setup.failure
+            return applyDestroyMode(context, displayId, setup.wm!!, setup.set!!)
+        }
+
+        private class DestroySetup(val wm: Any?, val set: Method?, val failure: ReleaseMode?)
+
+        private fun destroySetup(): DestroySetup {
             val wm = try {
                 windowManager()
-            } catch (e: Throwable) {
-                return ReleaseMode(true, "release mode unchanged (no window manager: ${e.javaClass.simpleName})")
+            } catch (expected: Throwable) {
+                return DestroySetup(
+                    null, null,
+                    ReleaseMode(true, "release mode unchanged (no window manager: ${expected.javaClass.simpleName})")
+                )
             }
-            val set = wm.javaClass.methods.firstOrNull { it.name == "setRemoveContentMode" && it.parameterTypes.size == 2 }
-                ?: return ReleaseMode(true, "release mode unchanged (no setRemoveContentMode on this Android build)")
+            val set = wm.javaClass.methods.firstOrNull {
+                it.name == "setRemoveContentMode" && it.parameterTypes.size == 2
+            }
+            return DestroySetup(
+                wm, set,
+                if (set == null) {
+                    ReleaseMode(true, "release mode unchanged (no setRemoveContentMode on this Android build)")
+                } else null
+            )
+        }
+
+        private fun applyDestroyMode(context: Context, displayId: Int, wm: Any, set: Method): ReleaseMode {
             val destroy = removeContentMode("REMOVE_CONTENT_MODE_DESTROY", 2)
-            try {
-                set.invoke(wm, displayId, destroy)
-            } catch (e: Throwable) {
-                val c = (e as? InvocationTargetException)?.targetException ?: e
-                return ReleaseMode(true, "release mode unchanged (refused: ${c.javaClass.simpleName}: ${c.message})".take(200))
-            }
+            val failed = setRemoveMode(wm, set, displayId, destroy)
+            if (failed != null) return failed
             val left = tasksLeftOn(context, displayId)
-            if (left != 0) {
-                try {
-                    set.invoke(wm, displayId, removeContentMode("REMOVE_CONTENT_MODE_UNDEFINED", 0))
-                    return ReleaseMode(true, "release mode DESTROY not used (${left ?: "unreadable"} task(s) on the display; put back)")
-                } catch (e: Throwable) {
-                    val c = (e as? InvocationTargetException)?.targetException ?: e
-                    // DESTROY is stuck: move what is there to the main screen
-                    // ourselves, as a normal release would, before anything
-                    // releases this display.
-                    val rescue = moveTasksToMainScreen(context, displayId)
-                    val after = tasksLeftOn(context, displayId)
-                    return ReleaseMode(
-                        after == 0,
-                        "release mode DESTROY stuck (putting it back failed: ${c.javaClass.simpleName}); $rescue; " +
-                            "${after ?: "unreadable"} task(s) left on the display"
-                    )
-                }
+            return if (left != 0) {
+                undoDestroyMode(context, displayId, wm, set, left)
+            } else {
+                readBackDestroyMode(wm, displayId, destroy)
             }
+        }
+
+        private fun setRemoveMode(wm: Any, set: Method, displayId: Int, mode: Int): ReleaseMode? = try {
+            set.invoke(wm, displayId, mode)
+            null
+        } catch (expected: Throwable) {
+            val c = (expected as? InvocationTargetException)?.targetException ?: expected
+            ReleaseMode(
+                true,
+                "release mode unchanged (refused: ${c.javaClass.simpleName}: ${c.message})"
+                    .take(SNAPSHOT_ERROR_CHARS)
+            )
+        }
+
+        private fun undoDestroyMode(
+            context: Context, displayId: Int, wm: Any, set: Method, left: Int?
+        ): ReleaseMode {
+            return try {
+                set.invoke(wm, displayId, removeContentMode("REMOVE_CONTENT_MODE_UNDEFINED", 0))
+                ReleaseMode(
+                    true, "release mode DESTROY not used (${left ?: "unreadable"} task(s) on the display; put back)"
+                )
+            } catch (expected: Throwable) {
+                val c = (expected as? InvocationTargetException)?.targetException ?: expected
+                // DESTROY is stuck: move what is there to the main screen
+                // ourselves, as a normal release would, before anything
+                // releases this display.
+                val rescue = moveTasksToMainScreen(context, displayId)
+                val after = tasksLeftOn(context, displayId)
+                ReleaseMode(
+                    after == 0,
+                    "release mode DESTROY stuck (putting it back failed: ${c.javaClass.simpleName}); $rescue; " +
+                        "${after ?: "unreadable"} task(s) left on the display"
+                )
+            }
+        }
+
+        private fun readBackDestroyMode(wm: Any, displayId: Int, destroy: Int): ReleaseMode {
             val now = try {
                 wm.javaClass.methods.firstOrNull { it.name == "getRemoveContentMode" && it.parameterTypes.size == 1 }
                     ?.invoke(wm, displayId)
@@ -1270,15 +1807,30 @@ class ActivityHelper {
         /** Moves every non-launcher task on [displayId] to the main screen (moveRootTaskToDisplay). */
         private fun moveTasksToMainScreen(context: Context, displayId: Int): String {
             val on = tasksOfAllOrNull(context)?.filter { intField(it, "displayId") == displayId && !isHome(it) }
-                ?: return "tasks unreadable, nothing moved"
-            if (on.isEmpty()) return "nothing to move"
+            if (on.isNullOrEmpty()) {
+                return if (on == null) "tasks unreadable, nothing moved" else "nothing to move"
+            }
+            return moveTasksWithTool(on, moveTaskTool())
+        }
+
+        private class MoveTaskTool(val atm: Any?, val move: Method?, val error: String?)
+
+        private fun moveTaskTool(): MoveTaskTool {
             val atm = try {
                 activityTaskManager()
-            } catch (e: Throwable) {
-                return "nothing moved (${e.javaClass.simpleName})"
+            } catch (expected: Throwable) {
+                return MoveTaskTool(null, null, "nothing moved (${expected.javaClass.simpleName})")
             }
-            val m = atm.javaClass.methods.firstOrNull { it.name == "moveRootTaskToDisplay" && it.parameterTypes.size == 2 }
-                ?: return "nothing moved (no moveRootTaskToDisplay)"
+            val m = atm.javaClass.methods.firstOrNull {
+                it.name == "moveRootTaskToDisplay" && it.parameterTypes.size == 2
+            }
+            return MoveTaskTool(atm, m, if (m == null) "nothing moved (no moveRootTaskToDisplay)" else null)
+        }
+
+        private fun moveTasksWithTool(on: List<ActivityManager.RunningTaskInfo>, tool: MoveTaskTool): String {
+            if (tool.error != null) return tool.error
+            val atm = tool.atm!!
+            val m = tool.move!!
             val out = ArrayList<String>()
             for (t in on) {
                 val parent = intField(t, "parentTaskId")
@@ -1286,8 +1838,8 @@ class ActivityHelper {
                 out += try {
                     m.invoke(atm, root, Display.DEFAULT_DISPLAY)
                     "moved ${t.taskId}"
-                } catch (e: Throwable) {
-                    val c = (e as? InvocationTargetException)?.targetException ?: e
+                } catch (expected: Throwable) {
+                    val c = (expected as? InvocationTargetException)?.targetException ?: expected
                     "${t.taskId} not moved (${c.javaClass.simpleName})"
                 }
             }
@@ -1325,48 +1877,22 @@ class ActivityHelper {
         private fun runBoundedCommand(argv: Array<String>, timeoutSec: Long): String {
             var process: Process? = null
             return try {
-                val p = ProcessBuilder(*argv).start()
+                val p = ProcessBuilder(argv.asList()).start()
                 process = p
                 try { p.outputStream.close() } catch (_: Exception) {}
                 val out = StringBuffer()
-                val outThread = Thread({
-                    try {
-                        p.inputStream.bufferedReader().use { r ->
-                            var line: String?
-                            while (r.readLine().also { line = it } != null) {
-                                out.append(line).append('\n')
-                            }
-                        }
-                    } catch (_: Exception) {
-                    }
-                }, "acthelper-stdout").apply {
-                    isDaemon = true
-                    start()
-                }
-                val errThread = Thread({
-                    try {
-                        p.errorStream.use { es ->
-                            val buf = ByteArray(1024)
-                            while (es.read(buf) != -1) {
-                                // discard
-                            }
-                        }
-                    } catch (_: Exception) {
-                    }
-                }, "acthelper-stderr").apply {
-                    isDaemon = true
-                    start()
-                }
+                val outThread = startAuxStdout(p, out)
+                val errThread = startAuxStderr(p)
                 val finished = p.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS)
                 if (!finished) {
                     p.destroyForcibly()
                     try { p.inputStream.close() } catch (_: Exception) {}
                     try { p.errorStream.close() } catch (_: Exception) {}
                 }
-                outThread.join(1000)
-                errThread.join(1000)
+                outThread.join(READER_JOIN_MS)
+                errThread.join(READER_JOIN_MS)
                 val result = out.toString()
-                if (!finished && result.isEmpty()) throw RuntimeException("timed out after ${timeoutSec}s")
+                if (!finished && result.isEmpty()) error("timed out after ${timeoutSec}s")
                 result
             } finally {
                 process?.let { p ->
@@ -1378,11 +1904,41 @@ class ActivityHelper {
             }
         }
 
+        private fun startAuxStdout(p: Process, out: StringBuffer): Thread = Thread({
+            try {
+                p.inputStream.bufferedReader().use { r ->
+                    var line: String?
+                    while (r.readLine().also { line = it } != null) {
+                        out.append(line).append('\n')
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }, "acthelper-stdout").apply {
+            isDaemon = true
+            start()
+        }
+
+        private fun startAuxStderr(p: Process): Thread = Thread({
+            try {
+                p.errorStream.use { es ->
+                    val buf = ByteArray(READ_BUFFER_BYTES)
+                    while (es.read(buf) != -1) {
+                        // discard
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }, "acthelper-stderr").apply {
+            isDaemon = true
+            start()
+        }
+
         fun describeDisplayWindows(displayId: Int): String {
             val out = try {
                 runBoundedCommand(arrayOf("dumpsys", "window", "windows"), timeoutSec = 15L)
-            } catch (e: Exception) {
-                return "dumpsys failed: ${e.javaClass.simpleName}: ${e.message}"
+            } catch (expected: Exception) {
+                return "dumpsys failed: ${expected.javaClass.simpleName}: ${expected.message}"
             }
             val header = Regex("""^\s*Window #\d+ Window\{\w+ u\d+ (.+?)\}:\s*$""")
             val found = ArrayList<String>()
@@ -1390,16 +1946,8 @@ class ActivityHelper {
             var block = StringBuilder()
             fun flush() {
                 val n = name ?: return
-                val b = block.toString()
-                val disp = Regex("""mDisplayId=(\d+)""").find(b)?.groupValues?.get(1)?.toIntOrNull()
-                if (disp == displayId) {
-                    val ty = Regex("""\bty=(\w+)""").find(b)?.groupValues?.get(1) ?: "?"
-                    val frame = Regex("""\bframe=(\[-?\d+,-?\d+\]\[-?\d+,-?\d+\])""").find(b)?.groupValues?.get(1)
-                        ?: Regex("""mFrame=(\[-?\d+,-?\d+\]\[-?\d+,-?\d+\])""").find(b)?.groupValues?.get(1) ?: "?"
-                    val vis = Regex("""isVisible=(true|false)""").find(b)?.groupValues?.get(1)
-                        ?: Regex("""mViewVisibility=0x(\w+)""").find(b)?.groupValues?.get(1)?.let { if (it == "0") "true" else "false" } ?: "?"
-                    found += "${n.substringAfterLast('/')} [$ty] $frame visible=$vis"
-                }
+                val line = formatWindowBlock(n, block.toString(), displayId)
+                if (line != null) found += line
             }
             for (line in out.lineSequence()) {
                 val h = header.find(line)
@@ -1412,7 +1960,21 @@ class ActivityHelper {
                 }
             }
             flush()
-            return if (found.isEmpty()) "no windows found on display $displayId" else found.joinToString("; ").take(1500)
+            return if (found.isEmpty()) "no windows found on display $displayId"
+            else found.joinToString("; ").take(WINDOWS_TEXT_CHARS)
+        }
+
+        private fun formatWindowBlock(n: String, b: String, displayId: Int): String? {
+            val disp = Regex("""mDisplayId=(\d+)""").find(b)?.groupValues?.get(1)?.toIntOrNull()
+            if (disp != displayId) return null
+            val ty = Regex("""\bty=(\w+)""").find(b)?.groupValues?.get(1) ?: "?"
+            val frame = Regex("""\bframe=(\[-?\d+,-?\d+\]\[-?\d+,-?\d+\])""").find(b)?.groupValues?.get(1)
+                ?: Regex("""mFrame=(\[-?\d+,-?\d+\]\[-?\d+,-?\d+\])""").find(b)?.groupValues?.get(1) ?: "?"
+            val vis = Regex("""isVisible=(true|false)""").find(b)?.groupValues?.get(1)
+                ?: Regex("""mViewVisibility=0x(\w+)""").find(b)?.groupValues?.get(1)?.let {
+                    if (it == "0") "true" else "false"
+                } ?: "?"
+            return "${n.substringAfterLast('/')} [$ty] $frame visible=$vis"
         }
 
         fun removePackageTask(context: Context, pkg: String?) {
@@ -1420,7 +1982,7 @@ class ActivityHelper {
             val atm = activityTaskManager()
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val recent = am.getRecentTasks(
-                100,
+                MAX_RECENT_TASKS,
                 ActivityManager.RECENT_WITH_EXCLUDED
             )
 

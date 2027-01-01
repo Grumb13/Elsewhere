@@ -14,19 +14,20 @@ import dev.grumb13.hinter.services.IRootService
 internal object LeftDisplayRelease {
     /** Releases display [id]; returns the log text of the path that ran. Off the main thread. */
     fun release(svc: IRootService?, id: Int): String {
-        svc ?: return "no root service"
+        if (svc == null) return "no root service"
         val r = try {
             svc.releaseEmptyDisplay(id)
-        } catch (e: Exception) {
-            "Error: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            "Error: ${expected.javaClass.simpleName}: ${expected.message}"
         }
-        if (isExplicitAnswer(r)) return r!!
-        return try {
-            svc.destroyVirtualDisplay(id)
-            "plain release ($r)"
-        } catch (e: Exception) {
-            "plain release failed: ${e.javaClass.simpleName} ($r)"
-        }
+        return if (isExplicitAnswer(r)) r!! else plainRelease(svc, id, r)
+    }
+
+    private fun plainRelease(svc: IRootService, id: Int, r: String?): String = try {
+        svc.destroyVirtualDisplay(id)
+        "plain release ($r)"
+    } catch (expected: Exception) {
+        "plain release failed: ${expected.javaClass.simpleName} ($r)"
     }
 
     /** "DONE …" (released in DESTROY mode) or "KEEP …" (kept, so nothing on it is closed). */

@@ -35,12 +35,23 @@ class BubbleWakeTest {
 
     @Test
     fun autoWakeWaitsForTheUnlockBehindTheLockScreen() {
-        assertEquals(BubbleWake.AutoWake.PHONE_IN_USE, BubbleWake.autoWake(Display.STATE_ON, locked = false, antiSleep = false))
-        assertEquals(BubbleWake.AutoWake.WAIT_FOR_UNLOCK, BubbleWake.autoWake(Display.STATE_ON, locked = true, antiSleep = false))
-        assertEquals(BubbleWake.AutoWake.WAIT_FOR_UNLOCK, BubbleWake.autoWake(Display.STATE_OFF, locked = true, antiSleep = false))
+        assertEquals(
+            BubbleWake.AutoWake.PHONE_IN_USE, BubbleWake.autoWake(Display.STATE_ON, locked = false, antiSleep = false)
+        )
+        assertEquals(
+            BubbleWake.AutoWake.WAIT_FOR_UNLOCK, BubbleWake.autoWake(Display.STATE_ON, locked = true, antiSleep = false)
+        )
+        assertEquals(
+            BubbleWake.AutoWake.WAIT_FOR_UNLOCK,
+            BubbleWake.autoWake(Display.STATE_OFF, locked = true, antiSleep = false)
+        )
         // Anti-sleep: its wake lock should have held the display; wake it anyway.
-        assertEquals(BubbleWake.AutoWake.ANTI_SLEEP, BubbleWake.autoWake(Display.STATE_OFF, locked = true, antiSleep = true))
-        assertEquals(BubbleWake.AutoWake.PHONE_IN_USE, BubbleWake.autoWake(Display.STATE_ON, locked = false, antiSleep = true))
+        assertEquals(
+            BubbleWake.AutoWake.ANTI_SLEEP, BubbleWake.autoWake(Display.STATE_OFF, locked = true, antiSleep = true)
+        )
+        assertEquals(
+            BubbleWake.AutoWake.PHONE_IN_USE, BubbleWake.autoWake(Display.STATE_ON, locked = false, antiSleep = true)
+        )
     }
 
     @Test

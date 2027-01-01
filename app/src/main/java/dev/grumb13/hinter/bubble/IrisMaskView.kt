@@ -11,6 +11,10 @@ import android.view.View
 import androidx.core.graphics.withClip
 import kotlin.math.roundToInt
 
+private const val RIM_DP = 1.75f
+private const val RIM_ALPHA = 0x99
+private const val SMALLEST_RADIUS_PX = 0.5f
+
 /**
  * Overlay mask for Iris Reveal transitions: displays the outgoing screen [bitmap]
  * (aspect-preserving center-crop so S/M/L or orientation switches never distort)
@@ -30,8 +34,8 @@ class IrisMaskView(
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = ctx.dpF(1.75f)
-        color = withAlpha(rimColor, 0x99)
+        strokeWidth = ctx.dpF(RIM_DP)
+        color = withAlpha(rimColor, RIM_ALPHA)
     }
     private val maskPath = Path().apply { fillType = Path.FillType.EVEN_ODD }
     private val srcRect = Rect()
@@ -62,7 +66,7 @@ class IrisMaskView(
         dstRect.set(0, 0, viewW, viewH)
         val bw = bitmap.width
         val bh = bitmap.height
-        if (bw <= 0 || bh <= 0 || viewW <= 0 || viewH <= 0) {
+        if (minOf(bw, bh, viewW, viewH) <= 0) {
             srcRect.set(0, 0, bw.coerceAtLeast(0), bh.coerceAtLeast(0))
             return
         }
@@ -82,7 +86,7 @@ class IrisMaskView(
     override fun onDraw(canvas: Canvas) {
         if (bitmap.isRecycled || width <= 0 || height <= 0) return
         updateCropRects(width, height)
-        if (radius <= 0.5f) {
+        if (radius <= SMALLEST_RADIUS_PX) {
             canvas.drawBitmap(bitmap, srcRect, dstRect, bmpPaint)
             return
         }

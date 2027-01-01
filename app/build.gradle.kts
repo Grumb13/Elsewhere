@@ -95,7 +95,7 @@ android {
         create("lab") {
             initWith(getByName("release"))
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-hybrid-14"
+            versionNameSuffix = "-cleanup-1"
             resValue("string", "app_name", "Elsewhere Hybrid")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
@@ -129,7 +129,7 @@ android {
 // Every lab build given to a phone needs a higher number than the last: Shizuku only replaces the
 // helper process (RootService) when the number changes.
 androidComponents {
-    onVariants(selector().withBuildType("lab")) { v -> v.outputs.forEach { it.versionCode.set(113) } }
+    onVariants(selector().withBuildType("lab")) { v -> v.outputs.forEach { it.versionCode.set(115) } }
 }
 
 val buildLabReader by tasks.registering(Exec::class) {

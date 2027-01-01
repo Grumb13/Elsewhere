@@ -1,6 +1,7 @@
 package dev.grumb13.hinter.services
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
@@ -9,12 +10,22 @@ import android.os.Process
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
-import dev.grumb13.hinter.lib.*
+import dev.grumb13.hinter.lib.ActivityHelper
+import dev.grumb13.hinter.lib.DisplayHelper
+import dev.grumb13.hinter.lib.OrientationEventFilter
+import dev.grumb13.hinter.lib.PackageManagerHelper
+import dev.grumb13.hinter.lib.RecentsExclusion
+import dev.grumb13.hinter.lib.StaleRootProcessCleanup
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+
+private const val READ_BUFFER_BYTES = 1024
+private const val READER_JOIN_MS = 1000L
+private const val REFUSAL_CHARS = 120
+private const val SNAPSHOT_ERROR_CHARS = 200
 
 
 class RootService() : IRootService.Stub() {
@@ -29,8 +40,8 @@ class RootService() : IRootService.Stub() {
         try {
             val ok = org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("")
             Log.i("RootService", "hidden API exemption: ${if (ok) "set" else "refused"}")
-        } catch (t: Throwable) {
-            Log.w("RootService", "hidden API exemption failed: ${t.javaClass.simpleName}: ${t.message}")
+        } catch (expected: Throwable) {
+            Log.w("RootService", "hidden API exemption failed: ${expected.javaClass.simpleName}: ${expected.message}")
         }
     }
 
@@ -39,20 +50,24 @@ class RootService() : IRootService.Stub() {
     }
 
     private fun requireCtx(): Context =
-        context ?: throw IllegalStateException("RootService context not initialized")
+        context ?: error("RootService context not initialized")
 
 
-    override fun executeCommand(cmd: String?): String? {
-        if (cmd.isNullOrBlank()) return ""
-        // Review F5: this process runs as the shell user, so only the app's own
-        // command shapes run (CommandPolicy); anything else is refused and logged.
-        CommandPolicy.refusal(cmd)?.let { why ->
-            Log.w(TAG, "executeCommand refused ($why)")
-            return "Error: $why"
+    override fun executeCommand(cmd: String?): String? = when {
+        cmd.isNullOrBlank() -> ""
+        else -> {
+            // Review F5: this process runs as the shell user, so only the app's own
+            // command shapes run (CommandPolicy); anything else is refused and logged.
+            val why = CommandPolicy.refusal(cmd)
+            if (why != null) {
+                Log.w(TAG, "executeCommand refused ($why)")
+                "Error: $why"
+            } else {
+                val out = runCommand(cmd)
+                cleanupTracker.noteCommand(CommandPolicy.tokenize(cmd), out)
+                out
+            }
         }
-        val out = runCommand(cmd)
-        cleanupTracker.noteCommand(CommandPolicy.tokenize(cmd), out)
-        return out
     }
 
     /** Runs [cmd] without the CommandPolicy check: for this process's own fixed commands only. */
@@ -67,54 +82,25 @@ class RootService() : IRootService.Stub() {
             }
             val out = StringBuffer()
             val readFailed = java.util.concurrent.atomic.AtomicBoolean()
-            val outThread = Thread({
-                try {
-                    BufferedReader(InputStreamReader(p.inputStream)).use { r ->
-                        var line: String?
-                        while (r.readLine().also { line = it } != null) {
-                            out.append(line).append('\n')
-                        }
-                    }
-                } catch (_: Exception) {
-                    readFailed.set(true)
-                }
-            }, "rootsvc-stdout-read").apply {
-                isDaemon = true
-                start()
-            }
+            val outThread = startOutReader(p, out, readFailed)
             // Drain stderr concurrently so commands writing lots of stderr never deadlock the pipe,
             // while keeping stdout output identical to before.
             val errorPrefix = StringBuffer()
-            val errThread = Thread({
-                try {
-                    p.errorStream.use { es ->
-                        val buf = ByteArray(1024)
-                        while (true) {
-                            val n = es.read(buf)
-                            if (n < 0) break
-                            // Only recognize known refusal categories. Never log raw stderr.
-                            if (errorPrefix.length < 1024) errorPrefix.append(String(buf, 0, n, Charsets.UTF_8))
-                        }
-                    }
-                } catch (_: Exception) {
-                }
-            }, "rootsvc-stderr-drain").apply {
-                isDaemon = true
-                start()
-            }
+            val errThread = startErrDrain(p, errorPrefix)
             val finished = p.waitFor(COMMAND_TIMEOUT_SEC, TimeUnit.SECONDS)
             if (!finished) {
                 p.destroyForcibly()
                 try { p.inputStream.close() } catch (_: Exception) {}
                 try { p.errorStream.close() } catch (_: Exception) {}
             }
-            outThread.join(1000)
-            errThread.join(1000)
-            val status = if (finished) p.exitValue() else null
-            commandOutcome(status, if (status == 0) out.toString() else "$out $errorPrefix",
-                !outThread.isAlive && !errThread.isAlive && !readFailed.get())
-        } catch (e: Exception) {
-            "Error: " + e.message
+            outThread.join(READER_JOIN_MS)
+            errThread.join(READER_JOIN_MS)
+            finishCommand(
+                if (finished) p.exitValue() else null,
+                CommandIo(out, errorPrefix, readFailed), outThread, errThread
+            )
+        } catch (expected: Exception) {
+            "Error: " + expected.message
         } finally {
             process?.let { p ->
                 try { p.inputStream.close() } catch (_: Exception) {}
@@ -125,44 +111,115 @@ class RootService() : IRootService.Stub() {
         }
     }
 
+    private class CommandIo(
+        val out: StringBuffer, val errorPrefix: StringBuffer,
+        val readFailed: java.util.concurrent.atomic.AtomicBoolean
+    )
+
+    private fun finishCommand(
+        status: Int?, io: CommandIo, outThread: Thread, errThread: Thread
+    ): String {
+        return commandOutcome(status, if (status == 0) io.out.toString() else "${io.out} ${io.errorPrefix}",
+            !outThread.isAlive && !errThread.isAlive && !io.readFailed.get())
+    }
+
+    private fun startOutReader(
+        p: java.lang.Process, out: StringBuffer, readFailed: java.util.concurrent.atomic.AtomicBoolean
+    ): Thread = Thread({
+        try {
+            BufferedReader(InputStreamReader(p.inputStream)).use { r ->
+                var line: String?
+                while (r.readLine().also { line = it } != null) {
+                    out.append(line).append('\n')
+                }
+            }
+        } catch (_: Exception) {
+            readFailed.set(true)
+        }
+    }, "rootsvc-stdout-read").apply {
+        isDaemon = true
+        start()
+    }
+
+    private fun startErrDrain(p: java.lang.Process, errorPrefix: StringBuffer): Thread = Thread({
+        try {
+            p.errorStream.use { es ->
+                val buf = ByteArray(READ_BUFFER_BYTES)
+                while (true) {
+                    val n = es.read(buf)
+                    if (n < 0) break
+                    // Only recognize known refusal categories. Never log raw stderr.
+                    if (errorPrefix.length < READ_BUFFER_BYTES) {
+                        errorPrefix.append(String(buf, 0, n, Charsets.UTF_8))
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }, "rootsvc-stderr-drain").apply {
+        isDaemon = true
+        start()
+    }
+
     override fun launchAppOnDisplay(packageName: String, displayId: Int): String =
         launchAppOnDisplayNow(packageName, displayId).also { recentsSoon(RECENTS_AFTER_LAUNCH_MS) }
 
     private fun launchAppOnDisplayNow(packageName: String, displayId: Int): String {
         val ctx = requireCtx()
         val cmpNm = ActivityHelper.getLauncherActivityComponentName(ctx, packageName)
-            ?: return "Error: No launcher activity found for package $packageName"
-        // An app that already runs elsewhere (usually in the background of the
-        // main screen) is moved over first, while it is hidden: launching it
-        // directly makes Android show it in front of the main screen for a
-        // moment before moving it (a visible flash). If the move is refused,
-        // the launch below works exactly as before.
-        val running = ActivityHelper.hasTask(ctx, packageName)
-        // v1.4.8 (ADD_R): a running app comes in the way Recents brings it,
-        // with no animation: the move below made Android lay its grey Recents
-        // background over the whole screen for half a second. Lab4: visible
-        // apps too (from full screen). Lab5: a visible app first gets the
-        // ordinary app under it brought forward quietly (UNDER_R), or that app
-        // surfaced with the grey. Cold starts and anything refused take the
-        // path below.
-        val quietly = try {
-            ActivityHelper.moveRunningTaskToDisplay(ctx, packageName, displayId)
-        } catch (e: Throwable) {
-            ActivityHelper.MoveIn(false, "ADD_R failed: ${e.javaClass.simpleName}: ${e.message}")
+        return if (cmpNm == null) {
+            "Error: No launcher activity found for package $packageName"
+        } else {
+            // An app that already runs elsewhere (usually in the background of the
+            // main screen) is moved over first, while it is hidden: launching it
+            // directly makes Android show it in front of the main screen for a
+            // moment before moving it (a visible flash). If the move is refused,
+            // the launch below works exactly as before.
+            val running = ActivityHelper.hasTask(ctx, packageName)
+            // v1.4.8 (ADD_R): a running app comes in the way Recents brings it,
+            // with no animation: the move below made Android lay its grey Recents
+            // background over the whole screen for half a second. Lab4: visible
+            // apps too (from full screen). Lab5: a visible app first gets the
+            // ordinary app under it brought forward quietly (UNDER_R), or that app
+            // surfaced with the grey. Cold starts and anything refused take the
+            // path below.
+            val quietly = try {
+                ActivityHelper.moveRunningTaskToDisplay(ctx, packageName, displayId)
+            } catch (expected: Throwable) {
+                ActivityHelper.MoveIn(false, "ADD_R failed: ${expected.javaClass.simpleName}: ${expected.message}")
+            }
+            if (quietly != null && quietly.done) {
+                "Launched on display $displayId (${quietly.log}; no new launch)"
+            } else {
+                launchAfterQuiet(AppLaunch(ctx, packageName, displayId, cmpNm, running, quietly))
+            }
         }
-        if (quietly != null && quietly.done) {
-            return "Launched on display $displayId (${quietly.log}; no new launch)"
-        }
+    }
+
+    /** One app launch after the quiet path did not finish: where, which component, and what came before. */
+    private class AppLaunch(
+        val ctx: Context, val packageName: String, val displayId: Int,
+        val cmpNm: ComponentName, val running: Boolean, val quietly: ActivityHelper.MoveIn?
+    )
+
+    private fun launchAfterQuiet(launch: AppLaunch): String {
+        val ctx = launch.ctx
+        val packageName = launch.packageName
+        val displayId = launch.displayId
+        val cmpNm = launch.cmpNm
+        val running = launch.running
+        val quietly = launch.quietly
         val moved = try {
             ActivityHelper.moveExistingTaskToDisplay(ctx, packageName, displayId)
-        } catch (e: Throwable) {
-            "existing task not moved: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Throwable) {
+            "existing task not moved: ${expected.javaClass.simpleName}: ${expected.message}"
         }
         // v1.4.7: the move already brings the app to the top of the display,
         // resumed and focused. A launch on top of it played Android's "open
         // app" animation (a zoom in the panel) and sent the app a new intent.
         if (moved != null && moved.startsWith("moved") && ActivityHelper.isTopOnDisplay(ctx, packageName, displayId)) {
-            return "Launched on display $displayId (${listOfNotNull(quietly?.log, moved).joinToString("; ")}; on top already, no new launch)"
+            return "Launched on display $displayId (${listOfNotNull(quietly?.log, moved).joinToString("; ")}; on top " +
+                "already, no new launch)"
         }
         // An app that already runs comes forward without the "open app"
         // animation; a cold start looks as before (its splash screen stays).
@@ -170,7 +227,7 @@ class RootService() : IRootService.Stub() {
         var r = ActivityHelper.launchActivityOnDisplayID(cmpNm, displayId, options = quiet)
         var how: String? = if (quiet != null) "no animation" else null
         if (quiet != null && !r.startsWith("Launched")) {
-            val refused = r.lineSequence().firstOrNull()?.take(120)
+            val refused = r.lineSequence().firstOrNull()?.take(REFUSAL_CHARS)
             r = ActivityHelper.launchActivityOnDisplayID(cmpNm, displayId)
             how = "animated (no animation refused: $refused)"
         }
@@ -192,30 +249,40 @@ class RootService() : IRootService.Stub() {
             // full, release first and park as before.
             val behind = try {
                 ActivityHelper.moveToMainScreenBehind(ctx, packageName, displayId, front)
-            } catch (e: Throwable) {
-                ActivityHelper.MoveBehind(false, "PARK_B failed: ${e.javaClass.simpleName}: ${e.message}")
+            } catch (expected: Throwable) {
+                ActivityHelper.MoveBehind(false, "PARK_B failed: ${expected.javaClass.simpleName}: ${expected.message}")
             }
-            if (!behind.done) {
-                try {
-                    DisplayHelper.destroyVirtualDisplay(displayId)
-                } finally {
-                    unregisterOrientationWatch(displayId)
-                }
-                return "${behind.log}; old path: ${ActivityHelper.parkWhenOnMainScreen(ctx, packageName, front)}"
-            }
+            finishMoveBehind(ctx, packageName, displayId, front, behind)
+        } catch (expected: Exception) {
+            "Error: ${expected.javaClass.simpleName}: ${expected.message}"
+        }
+    }
+
+    private fun finishMoveBehind(
+        ctx: Context, packageName: String, displayId: Int, front: Int?, behind: ActivityHelper.MoveBehind
+    ): String {
+        return if (!behind.done) {
+            destroyDisplayAndUnwatch(displayId)
+            "${behind.log}; old path: ${ActivityHelper.parkWhenOnMainScreen(ctx, packageName, front)}"
+        } else {
             // v1.4.7: the display is empty now. Release it without SystemUI's
             // disconnect handling too (as the front path does), so no queued
             // display transition is left for the user's next action.
             val mode = releaseMode(ctx, displayId)
-            if (!mode.safe) return "${behind.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
-            try {
-                DisplayHelper.destroyVirtualDisplay(displayId)
-            } finally {
-                unregisterOrientationWatch(displayId)
+            if (!mode.safe) {
+                "${behind.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
+            } else {
+                destroyDisplayAndUnwatch(displayId)
+                "${behind.log}; ${mode.log}"
             }
-            "${behind.log}; ${mode.log}"
-        } catch (e: Exception) {
-            "Error: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    private fun destroyDisplayAndUnwatch(displayId: Int) {
+        try {
+            DisplayHelper.destroyVirtualDisplay(displayId)
+        } finally {
+            unregisterOrientationWatch(displayId)
         }
     }
 
@@ -230,25 +297,30 @@ class RootService() : IRootService.Stub() {
             val ctx = requireCtx()
             val front = try {
                 ActivityHelper.moveToMainScreenInFront(ctx, packageName, displayId)
-            } catch (e: Throwable) {
-                ActivityHelper.MoveFront(false, "FRONT_R failed: ${e.javaClass.simpleName}: ${e.message}")
+            } catch (expected: Throwable) {
+                ActivityHelper.MoveFront(false, "FRONT_R failed: ${expected.javaClass.simpleName}: ${expected.message}")
             }
-            if (!front.done) return front.log
+            finishMoveFront(ctx, displayId, front)
+        } catch (expected: Exception) {
+            "Error: ${expected.javaClass.simpleName}: ${expected.message}"
+        }
+    }
+
+    private fun finishMoveFront(ctx: Context, displayId: Int, front: ActivityHelper.MoveFront): String {
+        return if (!front.done) {
+            front.log
+        } else {
             // v1.4.6: release the empty display without SystemUI's disconnect
             // handling, which could still put the app at the bottom. v1.4.7:
             // never release it when that would close what is still on it.
             val mode = releaseMode(ctx, displayId)
             if (!mode.safe) {
-                return "${ActivityHelper.FRONT_KEEP}${front.log}; ${mode.log}; display $displayId kept so nothing on it is closed"
+                "${ActivityHelper.FRONT_KEEP}${front.log}; ${mode.log}; display $displayId kept so nothing on " +
+                    "it is closed"
+            } else {
+                destroyDisplayAndUnwatch(displayId)
+                "${ActivityHelper.FRONT_DONE}${front.log}; ${mode.log}; display $displayId released"
             }
-            try {
-                DisplayHelper.destroyVirtualDisplay(displayId)
-            } finally {
-                unregisterOrientationWatch(displayId)
-            }
-            "${ActivityHelper.FRONT_DONE}${front.log}; ${mode.log}; display $displayId released"
-        } catch (e: Exception) {
-            "Error: ${e.javaClass.simpleName}: ${e.message}"
         }
     }
 
@@ -272,8 +344,8 @@ class RootService() : IRootService.Stub() {
                 unregisterOrientationWatch(displayId)
             }
             "DONE ${mode.log}; display $displayId released"
-        } catch (e: Exception) {
-            "Error: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            "Error: ${expected.javaClass.simpleName}: ${expected.message}"
         }
     }
 
@@ -281,8 +353,10 @@ class RootService() : IRootService.Stub() {
         val out = android.os.Bundle()
         val snap = try {
             ActivityHelper.snapshotOfFront(requireCtx(), packageName)
-        } catch (e: Throwable) {
-            ActivityHelper.Snapshot(null, "SNAP failed: ${e.javaClass.simpleName}: ${e.message}".take(200))
+        } catch (expected: Throwable) {
+            ActivityHelper.Snapshot(
+                null, "SNAP failed: ${expected.javaClass.simpleName}: ${expected.message}".take(SNAPSHOT_ERROR_CHARS)
+            )
         }
         snap.buffer?.let { out.putParcelable("buffer", it) }
         out.putString("log", snap.log)
@@ -294,8 +368,8 @@ class RootService() : IRootService.Stub() {
     /** ActivityHelper.setDestroyOnRelease that never throws (an unexpected error leaves the mode alone). */
     private fun releaseMode(ctx: android.content.Context, displayId: Int): ActivityHelper.ReleaseMode = try {
         ActivityHelper.setDestroyOnRelease(ctx, displayId)
-    } catch (e: Throwable) {
-        ActivityHelper.ReleaseMode(true, "release mode unchanged (${e.javaClass.simpleName})")
+    } catch (expected: Throwable) {
+        ActivityHelper.ReleaseMode(true, "release mode unchanged (${expected.javaClass.simpleName})")
     }
 
     override fun describeDisplayWindows(displayId: Int): String {
@@ -303,18 +377,18 @@ class RootService() : IRootService.Stub() {
             "${RecentsExclusion.lastLog} | "
         return try {
             created + ActivityHelper.describeDisplayWindows(displayId)
-        } catch (e: Exception) {
+        } catch (expected: Exception) {
             // Keep the creation report (VD_CUTOUT, ownFocus) even when the
             // window listing fails.
-            "${created}Error: ${e.javaClass.simpleName}: ${e.message}"
+            "${created}Error: ${expected.javaClass.simpleName}: ${expected.message}"
         }
     }
 
     override fun hideTransientBars(displayId: Int): String = try {
         ActivityHelper.hideTransientBars(displayId)
         "ok"
-    } catch (e: Exception) {
-        val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+    } catch (expected: Exception) {
+        val cause = (expected as? java.lang.reflect.InvocationTargetException)?.targetException ?: expected
         "Error: ${cause.javaClass.simpleName}: ${cause.message}"
     }
 
@@ -328,8 +402,8 @@ class RootService() : IRootService.Stub() {
     override fun moveTaskToBack(packageName: String): String {
         return try {
             ActivityHelper.movePackageTaskToBack(requireCtx(), packageName)
-        } catch (e: Exception) {
-            "Error: ${e.message}"
+        } catch (expected: Exception) {
+            "Error: ${expected.message}"
         }
     }
 
@@ -341,8 +415,8 @@ class RootService() : IRootService.Stub() {
             ActivityHelper.removePackageTask(requireCtx(), packageName)
             recentsSoon(RECENTS_AFTER_MOVE_MS)
             return "success ($recents)"
-        } catch (e: Exception) {
-            return "Error: ${e.message}"
+        } catch (expected: Exception) {
+            return "Error: ${expected.message}"
         }
     }
 
@@ -350,30 +424,30 @@ class RootService() : IRootService.Stub() {
         return try {
             DisplayHelper.injectKeyEventToDisplay(displayID, action, keyCode, metaState)
             "success"
-        } catch (e: Exception) {
-            e.stackTraceToString()
+        } catch (expected: Exception) {
+            expected.stackTraceToString()
         }
     }
 
     override fun dispatch(event: MotionEvent, displayID: Int): String {
         return try {
             DisplayHelper.injectMotionEvent(event, displayID)
-        } catch (e: Exception) {
-            "error: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            "error: ${expected.javaClass.simpleName}: ${expected.message}"
         }
     }
 
     override fun dispatchChecked(event: MotionEvent, displayID: Int, waitForResult: Boolean): String {
         return try {
             DisplayHelper.injectMotionEvent(event, displayID, waitForResult)
-        } catch (e: Exception) {
-            "error: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            "error: ${expected.javaClass.simpleName}: ${expected.message}"
         }
     }
 
     @SuppressLint("WrongConstant")
     override fun createVirtualDisplay(name: String, width: Int, height: Int, dpi: Int, surface: Surface): Int {
-        return DisplayHelper.createVirtualDisplay(requireCtx(), name, width, height, dpi, surface)
+        return DisplayHelper.createVirtualDisplay(name, width, height, dpi, surface)
     }
 
     override fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
@@ -403,8 +477,8 @@ class RootService() : IRootService.Stub() {
     override fun cleanupStaleRootProcesses(): String {
         return try {
             StaleRootProcessCleanup.terminateStaleSiblings(context?.packageName)
-        } catch (e: Exception) {
-            "Error: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            "Error: ${expected.javaClass.simpleName}: ${expected.message}"
         }
     }
 
@@ -525,16 +599,18 @@ class RootService() : IRootService.Stub() {
         // instead of closing them.
         val displays = try {
             DisplayHelper.destroyAllVirtualDisplays()
-        } catch (e: Throwable) {
-            Log.w(TAG, "watchdog: releasing the displays failed", e)
+        } catch (expected: Throwable) {
+            Log.w(TAG, "watchdog: releasing the displays failed", expected)
             -1
         }
         cleanupTracker.clear()
         stopAllOrientationWatches()
         recentsSoon(RECENTS_AFTER_MOVE_MS)
         val report = "the app stopped without turning the bubble off; ${CLIENT_GRACE_SEC} s later this undid " +
-            "${cleanup.commands} wake lock / fps cap command(s)${if (cleanup.failed > 0) " (${cleanup.failed} failed)" else ""} " +
-            "and released ${if (displays < 0) "no" else displays} virtual display(s) (their apps moved to the main screen)"
+            "${cleanup.commands} wake lock / fps cap " +
+                "command(s)${if (cleanup.failed > 0) " (${cleanup.failed} failed)" else ""} " +
+            "and released ${if (displays < 0) "no" else displays} virtual display(s) (their apps moved to the main " +
+                "screen)"
         Log.w(TAG, "watchdog: $report")
         lastCleanupReport = report
     }
@@ -572,8 +648,8 @@ class RootService() : IRootService.Stub() {
             orientationHandler = handler
             stackCheckRunnable = Runnable { deliverTopActivities() }
             handler
-        } catch (t: Throwable) {
-            Log.w(TAG, "orientation handler unavailable: ${t.javaClass.simpleName}: ${t.message}")
+        } catch (expected: Throwable) {
+            Log.w(TAG, "orientation handler unavailable: ${expected.javaClass.simpleName}: ${expected.message}")
             null
         }
     }
@@ -598,58 +674,89 @@ class RootService() : IRootService.Stub() {
         }
     }
 
-    override fun watchOrientation(displayId: Int, listener: IOrientationListener?): Boolean {
-        if (listener == null) return unregisterOrientationWatch(displayId)
-        if (displayId < 0 || context == null) return false
-        synchronized(orientationLock) {
-            val handler = ensureOrientationHandlerLocked() ?: return false
-            val binder = try {
+    override fun watchOrientation(displayId: Int, listener: IOrientationListener?): Boolean = when {
+        listener == null -> unregisterOrientationWatch(displayId)
+        displayId < 0 || context == null -> false
+        else -> synchronized(orientationLock) { registerOrientationWatchLocked(displayId, listener) }
+    }
+
+    private class PreparedListener(val binder: IBinder, val death: IBinder.DeathRecipient)
+
+    private fun registerOrientationWatchLocked(displayId: Int, listener: IOrientationListener): Boolean {
+        val prepared = prepareOrientationListenerLocked(displayId, listener) ?: return false
+        return installPreparedWatchLocked(displayId, listener, prepared)
+    }
+
+    private fun prepareOrientationListenerLocked(
+        displayId: Int, listener: IOrientationListener
+    ): PreparedListener? {
+        val handler = ensureOrientationHandlerLocked()
+        val binder = if (handler == null) {
+            null
+        } else {
+            try {
                 listener.asBinder()
             } catch (_: Throwable) {
                 null
             }
-            if (binder == null || !binder.isBinderAlive) {
-                stopOrientationThreadIfIdleLocked()
-                return false
-            }
-            val death = IBinder.DeathRecipient {
-                handler.post { removeOrientationWatchIfSame(displayId, binder) }
-            }
-            try {
-                binder.linkToDeath(death, 0)
-            } catch (_: Throwable) {
-                stopOrientationThreadIfIdleLocked()
-                return false
-            }
-            val replacing = orientationWatchers.containsKey(displayId)
-            if (!replacing && orientationWatchers.isEmpty()) {
-                val started = try {
-                    orientationWatcher.start(
-                        onChange = { taskId, orientation ->
-                            val h = synchronized(orientationLock) { orientationHandler }
-                            h?.post { deliverOrientationEvent(taskId, orientation) }
-                        },
-                        onStackChanged = { scheduleTopActivityCheck() }
-                    )
-                } catch (_: Throwable) {
-                    false
-                }
-                if (!started) {
-                    try { binder.unlinkToDeath(death, 0) } catch (_: Throwable) {}
-                    stopOrientationThreadIfIdleLocked()
-                    Log.w(TAG, "orientation watch refused for display $displayId")
-                    return false
-                }
-            }
-            val old = orientationWatchers.put(displayId, OrientationWatch(displayId, listener, binder, death))
-            if (old != null) {
-                try { old.binder.unlinkToDeath(old.death, 0) } catch (_: Throwable) {}
-            }
-            Log.i(TAG, "orientation watch ${if (replacing) "replaced" else "started"} for display $displayId")
-            // Establish the initial top activity (not a poll; one read per new watch).
-            scheduleTopActivityCheck()
-            return true
         }
+        if (handler == null || binder == null || !binder.isBinderAlive) {
+            if (handler != null) stopOrientationThreadIfIdleLocked()
+            return null
+        }
+        val death = IBinder.DeathRecipient {
+            handler.post { removeOrientationWatchIfSame(displayId, binder) }
+        }
+        return try {
+            binder.linkToDeath(death, 0)
+            PreparedListener(binder, death)
+        } catch (_: Throwable) {
+            stopOrientationThreadIfIdleLocked()
+            null
+        }
+    }
+
+    private fun installPreparedWatchLocked(
+        displayId: Int, listener: IOrientationListener, prepared: PreparedListener
+    ): Boolean {
+        val binder = prepared.binder
+        val death = prepared.death
+        val replacing = orientationWatchers.containsKey(displayId)
+        if (!replacing && orientationWatchers.isEmpty() &&
+            !startOrientationWatcherLocked(displayId, binder, death)
+        ) {
+            return false
+        }
+        val old = orientationWatchers.put(displayId, OrientationWatch(displayId, listener, binder, death))
+        if (old != null) {
+            try { old.binder.unlinkToDeath(old.death, 0) } catch (_: Throwable) {}
+        }
+        Log.i(TAG, "orientation watch ${if (replacing) "replaced" else "started"} for display $displayId")
+        // Establish the initial top activity (not a poll; one read per new watch).
+        scheduleTopActivityCheck()
+        return true
+    }
+
+    private fun startOrientationWatcherLocked(
+        displayId: Int, binder: IBinder, death: IBinder.DeathRecipient
+    ): Boolean {
+        val started = try {
+            orientationWatcher.start(
+                onChange = { taskId, orientation ->
+                    val h = synchronized(orientationLock) { orientationHandler }
+                    h?.post { deliverOrientationEvent(taskId, orientation) }
+                },
+                onStackChanged = { scheduleTopActivityCheck() }
+            )
+        } catch (_: Throwable) {
+            false
+        }
+        if (!started) {
+            try { binder.unlinkToDeath(death, 0) } catch (_: Throwable) {}
+            stopOrientationThreadIfIdleLocked()
+            Log.w(TAG, "orientation watch refused for display $displayId")
+        }
+        return started
     }
 
     /** Null-listener path: removes the watch for [displayId]; safe to call twice. */
@@ -663,7 +770,9 @@ class RootService() : IRootService.Stub() {
                 try { orientationWatcher.stop() } catch (_: Throwable) {}
                 stopOrientationThreadIfIdleLocked()
             }
-            Log.i(TAG, "orientation watch removed for display $displayId (${if (old != null) "was active" else "none"})")
+            Log.i(
+                TAG, "orientation watch removed for display $displayId (${if (old != null) "was active" else "none"})"
+            )
             return true
         }
     }
@@ -694,20 +803,25 @@ class RootService() : IRootService.Stub() {
     }
 
     private fun deliverOrientationEvent(taskId: Int, orientation: Int) {
-        val ctx = context ?: return
-        val tasks = ActivityHelper.taskDisplays(ctx) ?: return
-        val watched = synchronized(orientationLock) {
-            if (orientationWatchers.isEmpty()) return
-            orientationWatchers.keys.toSet()
-        }
-        val displayId = OrientationEventFilter.targetDisplay(taskId, tasks, watched) ?: return
-        val watch = synchronized(orientationLock) { orientationWatchers[displayId] } ?: return
+        val ctx = context
+        val tasks = if (ctx == null) null else ActivityHelper.taskDisplays(ctx)
+        if (ctx == null || tasks == null) return
+        val target = orientationTarget(taskId, tasks) ?: return
+        val (displayId, watch) = target
         try {
             watch.listener.onOrientation(displayId, orientation)
-        } catch (e: Throwable) {
-            Log.w(TAG, "orientation callback for display $displayId failed: ${e.javaClass.simpleName}")
+        } catch (expected: Throwable) {
+            Log.w(TAG, "orientation callback for display $displayId failed: ${expected.javaClass.simpleName}")
             removeOrientationWatchIfSame(displayId, watch.binder)
         }
+    }
+
+    private fun orientationTarget(taskId: Int, tasks: List<Pair<Int, Int>>): Pair<Int, OrientationWatch>? {
+        val watched = synchronized(orientationLock) {
+            if (orientationWatchers.isEmpty()) null else orientationWatchers.keys.toSet()
+        }
+        val displayId = watched?.let { OrientationEventFilter.targetDisplay(taskId, tasks, it) } ?: return null
+        return synchronized(orientationLock) { orientationWatchers[displayId] }?.let { displayId to it }
     }
 
     /**
@@ -718,24 +832,27 @@ class RootService() : IRootService.Stub() {
     private fun deliverTopActivities() {
         val ctx = context ?: return
         val displays = synchronized(orientationLock) {
-            if (orientationWatchers.isEmpty()) return
-            orientationWatchers.keys.toList()
-        }
+            if (orientationWatchers.isEmpty()) null else orientationWatchers.keys.toList()
+        } ?: return
         for (displayId in displays) {
-            val top = ActivityHelper.topActivityOnDisplayResult(ctx, displayId)
-            if (!top.readable) continue
-            val pkg = top.packageName ?: continue
-            val activity = top.activityName ?: continue
-            val key = "$pkg/$activity"
-            val watch = synchronized(orientationLock) { orientationWatchers[displayId] } ?: continue
-            if (watch.lastTopActivity == key) continue
-            watch.lastTopActivity = key
-            try {
-                watch.listener.onTopActivity(displayId, pkg, activity)
-            } catch (e: Throwable) {
-                Log.w(TAG, "top-activity callback for display $displayId failed: ${e.javaClass.simpleName}")
-                removeOrientationWatchIfSame(displayId, watch.binder)
-            }
+            deliverTopActivity(ctx, displayId)
+        }
+    }
+
+    private fun deliverTopActivity(ctx: Context, displayId: Int) {
+        val top = ActivityHelper.topActivityOnDisplayResult(ctx, displayId)
+        val pkg = top.packageName
+        val activity = top.activityName
+        if (!top.readable || pkg == null || activity == null) return
+        val key = "$pkg/$activity"
+        val watch = synchronized(orientationLock) { orientationWatchers[displayId] }
+        if (watch == null || watch.lastTopActivity == key) return
+        watch.lastTopActivity = key
+        try {
+            watch.listener.onTopActivity(displayId, pkg, activity)
+        } catch (expected: Throwable) {
+            Log.w(TAG, "top-activity callback for display $displayId failed: ${expected.javaClass.simpleName}")
+            removeOrientationWatchIfSame(displayId, watch.binder)
         }
     }
 
@@ -754,6 +871,10 @@ class RootService() : IRootService.Stub() {
 
         internal fun parseTopAppOnDisplay(dumpsysOutput: String?, displayId: Int): String? {
             if (dumpsysOutput == null) return null
+            return findTopAppPackage(dumpsysOutput, displayId)
+        }
+
+        private fun findTopAppPackage(dumpsysOutput: String, displayId: Int): String? {
             var currentDisplay = -1
             for (line in dumpsysOutput.lineSequence()) {
                 val dispMatch = DISPLAY_REGEX.find(line)

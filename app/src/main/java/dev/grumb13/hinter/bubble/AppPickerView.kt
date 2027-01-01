@@ -8,9 +8,7 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.text.Editable
 import android.text.TextUtils
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -30,12 +28,88 @@ import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import dev.grumb13.hinter.Prefs
 import dev.grumb13.hinter.R
 import dev.grumb13.hinter.model.AppItem
+
+private const val FIELD_TINT_FRACTION = 0.08f
+private const val FIELD_CORNER_DP = 8f
+private const val CARD_CORNER_DP = 12f
+private const val CARD_TINT_FRACTION = 0.14f
+private const val LIVE_STROKE_ALPHA = 0x66
+private const val SEARCH_TEXT_SP = 15f
+private const val TOUCH_TARGET_DP = 48
+private const val SEARCH_PADDING_START_DP = 16
+private const val SEARCH_PADDING_VERTICAL_DP = 10
+private const val SEARCH_PADDING_END_DP = 50
+private const val CLEAR_BUTTON_PADDING_DP = 15
+private const val MENU_BUTTON_PADDING_DP = 13
+private const val ROW_ITEM_GAP_DP = 8
+private const val CARD_SUBTITLE_SP = 11f
+private const val SUBTITLE_LETTER_SPACING = 0.06f
+private const val BODY_TEXT_SP = 14f
+private const val ROW_LABEL_TEXT_SP = 13f
+private const val CARD_PADDING_START_DP = 12
+private const val CARD_PADDING_VERTICAL_DP = 8
+private const val CARD_PADDING_END_DP = 14
+private const val CARD_MIN_HEIGHT_DP = 54
+private const val CARD_ICON_DP = 36
+private const val CARD_ICON_GAP_DP = 10
+private const val MESSAGE_PADDING_H_DP = 16
+private const val MESSAGE_PADDING_V_DP = 12
+private const val MESSAGE_BOX_PADDING_H_DP = 16
+private const val MESSAGE_BOX_PADDING_V_DP = 24
+private const val SPINNER_SIZE_DP = 28
+private const val HINT_TEXT_SP = 12f
+private const val FAV_HINT_PADDING_DP = 4
+private const val LIST_BOTTOM_PADDING_DP = 16
+private const val PANEL_PADDING_DP = 14
+private const val CARD_TOP_MARGIN_DP = 10
+private const val LIST_TOP_MARGIN_DP = 4
+private const val ICON_SIZE_S_DP = 38
+private const val ICON_SIZE_M_DP = 48
+private const val ICON_SIZE_L_DP = 58
+private const val CELL_SIZE_S_DP = 64
+private const val CELL_SIZE_M_DP = 76
+private const val CELL_SIZE_L_DP = 92
+private const val MAX_GRID_COLUMNS = 8
+private const val SURFACE_TINT_FRACTION = 0.06f
+private const val POPUP_CORNER_DP = 16f
+private const val POPUP_PADDING_V_DP = 12
+private const val ROW_PADDING_V_DP = 4
+private const val GROUP_CORNER_DP = 14f
+private const val GROUP_TINT_FRACTION = 0.12f
+private const val SEGMENT_CORNER_DP = 12f
+private const val SEGMENT_TEXT_SP = 12f
+private const val ROW_LABEL_GAP_DP = 10
+private const val DIVIDER_SPACING_DP = 8
+private const val TOGGLE_PILL_TEXT_SP = 11f
+private const val TOGGLE_PILL_PADDING_H_DP = 10
+private const val TOGGLE_PILL_PADDING_V_DP = 4
+private const val TOGGLE_PILL_CORNER_DP = 12f
+private const val POPUP_WIDTH_INSET_DP = 16
+private const val POPUP_FALLBACK_WIDTH_DP = 240
+private const val POPUP_MIN_WIDTH_DP = 180
+private const val POPUP_MAX_WIDTH_DP = 280
+private const val POPUP_ELEVATION_DP = 12f
+private const val POPUP_Y_OFFSET_DP = 6
+private const val SECTION_HEADER_TEXT_SP = 11f
+private const val HEADER_LETTER_SPACING = 0.08f
+private const val HEADER_PADDING_START_DP = 4
+private const val HEADER_PADDING_TOP_DP = 14
+private const val HEADER_PADDING_BOTTOM_DP = 6
+private const val PACKAGE_HASH_MASK = 0xFFFFFFFFL
+private const val APP_NAME_TEXT_SP = 11f
+private const val APP_CELL_PADDING_H_DP = 4
+private const val APP_CELL_PADDING_V_DP = 8
+private const val APP_NAME_TOP_MARGIN_DP = 6
+private const val APP_NAME_S_SP = 10f
+private const val APP_NAME_M_SP = 11f
+private const val APP_NAME_L_SP = 12f
 
 /**
  * The "+" panel: search, a sideways-scrolling row of favorite apps and all
@@ -73,14 +147,14 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         search.setHintTextColor(p.cardMuted)
         // A field derived from the card, not the dark tile: with a light overlay theme
         // the tile colour left the query text at roughly 1.2:1 contrast.
-        val fieldColor = ColorUtils.blendARGB(p.card, p.cardText, 0.08f)
+        val fieldColor = ColorUtils.blendARGB(p.card, p.cardText, FIELD_TINT_FRACTION)
         search.background = GradientDrawable().apply {
-            cornerRadius = context.dpF(8f)
+            cornerRadius = context.dpF(FIELD_CORNER_DP)
             setColor(fieldColor)
             setStroke(context.dp(1), p.line)
         }
         menuBtnBg.apply {
-            cornerRadius = context.dpF(8f)
+            cornerRadius = context.dpF(FIELD_CORNER_DP)
             setColor(fieldColor)
             setStroke(context.dp(1), p.line)
         }
@@ -88,9 +162,9 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         menuBtn.setColorFilter(p.cardText)
         clearSearchBtn.setColorFilter(p.cardMuted)
         currentCardBg.apply {
-            cornerRadius = context.dpF(12f)
-            setColor(ColorUtils.blendARGB(p.card, p.live, 0.14f))
-            setStroke(context.dp(1), ColorUtils.setAlphaComponent(p.live, 0x66))
+            cornerRadius = context.dpF(CARD_CORNER_DP)
+            setColor(ColorUtils.blendARGB(p.card, p.live, CARD_TINT_FRACTION))
+            setStroke(context.dp(1), ColorUtils.setAlphaComponent(p.live, LIVE_STROKE_ALPHA))
         }
         currentCardRipple.setColor(ColorStateList.valueOf(p.ripple))
         currentSubtitle.setTextColor(p.live)
@@ -108,11 +182,14 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         setHint(R.string.picker_search)
         setHintTextColor(ContextCompat.getColor(ctx, R.color.muted))
         setTextColor(ContextCompat.getColor(ctx, R.color.on_surface))
-        textSize = 15f
+        textSize = SEARCH_TEXT_SP
         isSingleLine = true
         imeOptions = EditorInfo.IME_ACTION_DONE
-        minimumHeight = ctx.dp(48)
-        setPadding(ctx.dp(16), ctx.dp(10), ctx.dp(50), ctx.dp(10))
+        minimumHeight = ctx.dp(TOUCH_TARGET_DP)
+        setPadding(
+            ctx.dp(SEARCH_PADDING_START_DP), ctx.dp(SEARCH_PADDING_VERTICAL_DP),
+            ctx.dp(SEARCH_PADDING_END_DP), ctx.dp(SEARCH_PADDING_VERTICAL_DP)
+        )
     }
 
     private val clearSearchBtn = ImageView(ctx).apply {
@@ -120,7 +197,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         setColorFilter(palette.cardMuted)
         scaleType = ImageView.ScaleType.FIT_CENTER
         // 1.7.0 (U6): 48 dp touch target; the padding keeps the glyph the same size (18 dp).
-        val pad = ctx.dp(15)
+        val pad = ctx.dp(CLEAR_BUTTON_PADDING_DP)
         setPadding(pad, pad, pad, pad)
         contentDescription = ctx.getString(R.string.picker_clear_search)
         isClickable = true
@@ -134,12 +211,17 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
 
     private val searchBox = FrameLayout(ctx).apply {
         addView(search, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(clearSearchBtn, FrameLayout.LayoutParams(ctx.dp(48), ctx.dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(
+            clearSearchBtn,
+            FrameLayout.LayoutParams(
+                ctx.dp(TOUCH_TARGET_DP), ctx.dp(TOUCH_TARGET_DP), Gravity.END or Gravity.CENTER_VERTICAL
+            )
+        )
     }
 
     private val menuBtnBg = GradientDrawable().apply {
-        cornerRadius = ctx.dpF(8f)
-        setColor(ColorUtils.blendARGB(palette.card, palette.cardText, 0.08f))
+        cornerRadius = ctx.dpF(FIELD_CORNER_DP)
+        setColor(ColorUtils.blendARGB(palette.card, palette.cardText, FIELD_TINT_FRACTION))
         setStroke(ctx.dp(1), palette.line)
     }
     private val menuBtnRipple = RippleDrawable(ColorStateList.valueOf(palette.ripple), menuBtnBg, null)
@@ -148,7 +230,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         setColorFilter(palette.cardText)
         scaleType = ImageView.ScaleType.FIT_CENTER
         // 1.7.0 (U6): 48 dp touch target; the padding keeps the glyph the same size (22 dp).
-        val pad = ctx.dp(13)
+        val pad = ctx.dp(MENU_BUTTON_PADDING_DP)
         setPadding(pad, pad, pad, pad)
         background = menuBtnRipple
         isClickable = true
@@ -164,16 +246,18 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         addView(searchBox, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(menuBtn, LayoutParams(ctx.dp(48), ctx.dp(48)).apply { marginStart = ctx.dp(8) })
+        addView(menuBtn, LayoutParams(ctx.dp(TOUCH_TARGET_DP), ctx.dp(TOUCH_TARGET_DP)).apply {
+            marginStart = ctx.dp(ROW_ITEM_GAP_DP)
+        })
     }
 
     // ---- 1-tap "On screen now" quick-add row ---------------------------------
 
     private var currentApp: AppItem? = null
     private val currentCardBg = GradientDrawable().apply {
-        cornerRadius = ctx.dpF(12f)
-        setColor(ColorUtils.blendARGB(palette.card, palette.live, 0.14f))
-        setStroke(ctx.dp(1), ColorUtils.setAlphaComponent(palette.live, 0x66))
+        cornerRadius = ctx.dpF(CARD_CORNER_DP)
+        setColor(ColorUtils.blendARGB(palette.card, palette.live, CARD_TINT_FRACTION))
+        setStroke(ctx.dp(1), ColorUtils.setAlphaComponent(palette.live, LIVE_STROKE_ALPHA))
     }
     private val currentCardRipple = RippleDrawable(ColorStateList.valueOf(palette.ripple), currentCardBg, null)
     private val currentIcon = ImageView(ctx).apply {
@@ -187,14 +271,14 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
     }
     private val currentSubtitle = TextView(ctx).apply {
         setText(R.string.picker_on_screen_now)
-        textSize = 11f
+        textSize = CARD_SUBTITLE_SP
         typeface = Typeface.DEFAULT_BOLD
         isAllCaps = true
-        letterSpacing = 0.06f
+        letterSpacing = SUBTITLE_LETTER_SPACING
         setTextColor(palette.live)
     }
     private val currentTitle = TextView(ctx).apply {
-        textSize = 14f
+        textSize = BODY_TEXT_SP
         typeface = Typeface.DEFAULT_BOLD
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -202,7 +286,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
     }
     private val currentAction = TextView(ctx).apply {
         setText(R.string.picker_quick_add)
-        textSize = 13f
+        textSize = ROW_LABEL_TEXT_SP
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(palette.live)
     }
@@ -210,19 +294,29 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         background = currentCardRipple
-        setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(14), ctx.dp(8))
-        minimumHeight = ctx.dp(54)
+        setPadding(
+            ctx.dp(CARD_PADDING_START_DP), ctx.dp(CARD_PADDING_VERTICAL_DP),
+            ctx.dp(CARD_PADDING_END_DP), ctx.dp(CARD_PADDING_VERTICAL_DP)
+        )
+        minimumHeight = ctx.dp(CARD_MIN_HEIGHT_DP)
         isClickable = true
         isFocusable = true
         visibility = GONE
-        addView(currentIcon, LayoutParams(ctx.dp(36), ctx.dp(36)))
+        addView(currentIcon, LayoutParams(ctx.dp(CARD_ICON_DP), ctx.dp(CARD_ICON_DP)))
         val textCol = LinearLayout(ctx).apply {
             orientation = VERTICAL
             addView(currentSubtitle)
             addView(currentTitle)
         }
-        addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ctx.dp(10) })
-        addView(currentAction, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ctx.dp(8) })
+        addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = ctx.dp(CARD_ICON_GAP_DP)
+        })
+        addView(
+            currentAction,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = ctx.dp(ROW_ITEM_GAP_DP)
+            }
+        )
         setOnClickListener {
             val item = currentApp ?: return@setOnClickListener
             LookAndroid.tick(this, look)
@@ -237,16 +331,22 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
     }
     private val message = TextView(ctx).apply {
         setTextColor(ContextCompat.getColor(ctx, R.color.muted))
-        textSize = 14f
+        textSize = BODY_TEXT_SP
         gravity = Gravity.CENTER
-        setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12))
+        setPadding(
+            ctx.dp(MESSAGE_PADDING_H_DP), ctx.dp(MESSAGE_PADDING_V_DP),
+            ctx.dp(MESSAGE_PADDING_H_DP), ctx.dp(MESSAGE_PADDING_V_DP)
+        )
     }
     private val messageBox = LinearLayout(ctx).apply {
         orientation = VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(ctx.dp(16), ctx.dp(24), ctx.dp(16), ctx.dp(24))
+        setPadding(
+            ctx.dp(MESSAGE_BOX_PADDING_H_DP), ctx.dp(MESSAGE_BOX_PADDING_V_DP),
+            ctx.dp(MESSAGE_BOX_PADDING_H_DP), ctx.dp(MESSAGE_BOX_PADDING_V_DP)
+        )
         visibility = GONE
-        addView(loadingSpinner, LayoutParams(ctx.dp(28), ctx.dp(28)))
+        addView(loadingSpinner, LayoutParams(ctx.dp(SPINNER_SIZE_DP), ctx.dp(SPINNER_SIZE_DP)))
         addView(message, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
@@ -255,8 +355,8 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
     private val favHint = TextView(ctx).apply {
         setText(R.string.picker_fav_hint)
         setTextColor(ContextCompat.getColor(ctx, R.color.muted))
-        textSize = 12f
-        setPadding(ctx.dp(4), 0, ctx.dp(4), ctx.dp(4))
+        textSize = HINT_TEXT_SP
+        setPadding(ctx.dp(FAV_HINT_PADDING_DP), 0, ctx.dp(FAV_HINT_PADDING_DP), ctx.dp(FAV_HINT_PADDING_DP))
     }
     private val favAdapter = FavoritesAdapter()
     private val favRow = RecyclerView(ctx).apply {
@@ -274,7 +374,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
 
     // ---- all apps grid ---------------------------------------------------------
 
-    private val baseListBottomPad = ctx.dp(16)
+    private val baseListBottomPad = ctx.dp(LIST_BOTTOM_PADDING_DP)
     private var imeBottomInset = 0
     private val adapter = PickerAdapter()
     private val gridManager = GridLayoutManager(ctx, DEFAULT_COLUMNS).apply {
@@ -302,21 +402,22 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
 
     init {
         orientation = VERTICAL
-        setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), 0)
+        setPadding(ctx.dp(PANEL_PADDING_DP), ctx.dp(PANEL_PADDING_DP), ctx.dp(PANEL_PADDING_DP), 0)
         addView(searchRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(currentCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(10) })
+        addView(
+            currentCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = ctx.dp(CARD_TOP_MARGIN_DP)
+            }
+        )
         addView(favSection, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(messageBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = ctx.dp(4) })
+        addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = ctx.dp(LIST_TOP_MARGIN_DP) })
         setPanelSize(pickerSize)
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                clearSearchBtn.visibility = if (s.isNullOrEmpty()) GONE else VISIBLE
-                rebuild()
-            }
-        })
+        search.doAfterTextChanged { s ->
+            clearSearchBtn.visibility = if (s.isNullOrEmpty()) GONE else VISIBLE
+            rebuild()
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -330,21 +431,21 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
     }
 
     private fun iconDpFor(size: IconSize): Int = when (size) {
-        IconSize.S -> 38
-        IconSize.M -> 48
-        IconSize.L -> 58
+        IconSize.S -> ICON_SIZE_S_DP
+        IconSize.M -> ICON_SIZE_M_DP
+        IconSize.L -> ICON_SIZE_L_DP
     }
 
     private fun cellDpFor(size: IconSize): Int = when (size) {
-        IconSize.S -> 64
-        IconSize.M -> 76
-        IconSize.L -> 92
+        IconSize.S -> CELL_SIZE_S_DP
+        IconSize.M -> CELL_SIZE_M_DP
+        IconSize.L -> CELL_SIZE_L_DP
     }
 
     private fun updateSpanCount(totalWidth: Int) {
         val availW = (totalWidth - paddingLeft - paddingRight).coerceAtLeast(0)
         if (availW <= 0) return
-        val cols = (availW / context.dp(cellDpFor(pickerIconSize))).coerceIn(2, 8)
+        val cols = (availW / context.dp(cellDpFor(pickerIconSize))).coerceIn(2, MAX_GRID_COLUMNS)
         if (gridManager.spanCount != cols) {
             gridManager.spanCount = cols
             list.requestLayout()
@@ -375,82 +476,25 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         }
         hideKeyboard()
         val c = context
-        val surfaceColor = ColorUtils.blendARGB(palette.card, palette.cardText, 0.06f)
+        val surfaceColor = ColorUtils.blendARGB(palette.card, palette.cardText, SURFACE_TINT_FRACTION)
         val containerBg = GradientDrawable().apply {
-            cornerRadius = c.dpF(16f)
+            cornerRadius = c.dpF(POPUP_CORNER_DP)
             setColor(surfaceColor)
             setStroke(c.dp(1), palette.line)
         }
         val panel = LinearLayout(c).apply {
             orientation = VERTICAL
             background = containerBg
-            setPadding(c.dp(14), c.dp(12), c.dp(14), c.dp(12))
-        }
-
-        fun makeSegmentRow(
-            labelRes: Int,
-            labels: List<String>,
-            initialIndex: Int,
-            onChoose: (Int) -> Unit
-        ) {
-            val row = LinearLayout(c).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, c.dp(4), 0, c.dp(4))
-            }
-            val label = TextView(c).apply {
-                setText(labelRes)
-                textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(palette.cardText)
-            }
-            row.addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            val groupBg = GradientDrawable().apply {
-                cornerRadius = c.dpF(14f)
-                setColor(ColorUtils.blendARGB(palette.card, palette.cardText, 0.12f))
-            }
-            val group = LinearLayout(c).apply {
-                orientation = HORIZONTAL
-                background = groupBg
-                setPadding(c.dp(2), c.dp(2), c.dp(2), c.dp(2))
-            }
-            val buttons = ArrayList<TextView>()
-            fun styleButtons(selectedIdx: Int) {
-                buttons.forEachIndexed { idx, tv ->
-                    val active = idx == selectedIdx
-                    tv.background = GradientDrawable().apply {
-                        cornerRadius = c.dpF(12f)
-                        setColor(if (active) palette.accent else Color.TRANSPARENT)
-                    }
-                    tv.setTextColor(if (active) palette.ink else palette.cardMuted)
-                }
-            }
-            labels.forEachIndexed { idx, text ->
-                val btn = TextView(c).apply {
-                    this.text = text
-                    setCappedSpSize(12f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener {
-                        LookAndroid.tick(this, look)
-                        styleButtons(idx)
-                        onChoose(idx)
-                    }
-                }
-                buttons += btn
-                // 1.7.0 (U6): 48 x 48 dp touch target (was 32 x 28).
-                group.addView(btn, LayoutParams(c.dp(48), c.dp(48)))
-            }
-            styleButtons(initialIndex)
-            row.addView(group, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = c.dp(10) })
-            panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            setPadding(
+                c.dp(PANEL_PADDING_DP), c.dp(POPUP_PADDING_V_DP),
+                c.dp(PANEL_PADDING_DP), c.dp(POPUP_PADDING_V_DP)
+            )
         }
 
         // 1. Panel size (S / M / L)
         val panelSizes = PanelSize.entries
-        makeSegmentRow(
+        addSegmentRow(
+            panel,
             R.string.picker_menu_panel_size,
             panelSizes.map { it.shortLabel },
             panelSizes.indexOf(pickerSize).coerceAtLeast(0)
@@ -464,10 +508,101 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         }
 
         // 2. Icon size (S / M / L)
+        addIconSizeRow(panel)
+        addMenuDivider(panel)
+        // 3. Toggle "On screen now" banner
+        addShowOnScreenRow(panel)
+        showOptionsPopup(panel)
+    }
+
+    private fun addSegmentRow(
+        panel: LinearLayout,
+        labelRes: Int,
+        labels: List<String>,
+        initialIndex: Int,
+        onChoose: (Int) -> Unit
+    ) {
+        val c = context
+        val row = LinearLayout(c).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, c.dp(ROW_PADDING_V_DP), 0, c.dp(ROW_PADDING_V_DP))
+        }
+        val label = TextView(c).apply {
+            setText(labelRes)
+            textSize = ROW_LABEL_TEXT_SP
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(palette.cardText)
+        }
+        row.addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        val groupBg = GradientDrawable().apply {
+            cornerRadius = c.dpF(GROUP_CORNER_DP)
+            setColor(ColorUtils.blendARGB(palette.card, palette.cardText, GROUP_TINT_FRACTION))
+        }
+        val group = LinearLayout(c).apply {
+            orientation = HORIZONTAL
+            background = groupBg
+            setPadding(c.dp(2), c.dp(2), c.dp(2), c.dp(2))
+        }
+        val buttons = ArrayList<TextView>()
+        labels.forEachIndexed { idx, text ->
+            val btn = createSegmentButton(c, text, idx, buttons, onChoose)
+            // 1.7.0 (U6): 48 x 48 dp touch target (was 32 x 28).
+            group.addView(btn, LayoutParams(c.dp(TOUCH_TARGET_DP), c.dp(TOUCH_TARGET_DP)))
+        }
+        styleSegmentButtons(buttons, initialIndex)
+        row.addView(
+            group,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = c.dp(ROW_LABEL_GAP_DP)
+            }
+        )
+        panel.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun createSegmentButton(
+        c: Context, text: String, idx: Int, buttons: ArrayList<TextView>, onChoose: (Int) -> Unit
+    ): TextView {
+        val btn = TextView(c).apply {
+            this.text = text
+            setCappedSpSize(SEGMENT_TEXT_SP)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                LookAndroid.tick(this, look)
+                styleSegmentButtons(buttons, idx)
+                onChoose(idx)
+            }
+        }
+        buttons += btn
+        return btn
+    }
+
+    private fun styleSegmentButtons(buttons: ArrayList<TextView>, selectedIdx: Int) {
+        val c = context
+        buttons.forEachIndexed { idx, tv ->
+            val active = idx == selectedIdx
+            tv.background = GradientDrawable().apply {
+                cornerRadius = c.dpF(SEGMENT_CORNER_DP)
+                setColor(if (active) palette.accent else Color.TRANSPARENT)
+            }
+            tv.setTextColor(if (active) palette.ink else palette.cardMuted)
+        }
+    }
+
+    private fun addIconSizeRow(panel: LinearLayout) {
+        val c = context
         val iconSizes = IconSize.entries
-        makeSegmentRow(
+        addSegmentRow(
+            panel,
             R.string.picker_menu_icon_size,
-            listOf(c.getString(R.string.size_small_short), c.getString(R.string.size_medium_short), c.getString(R.string.size_large_short)),
+            listOf(
+                c.getString(R.string.size_small_short),
+                c.getString(R.string.size_medium_short),
+                c.getString(R.string.size_large_short)
+            ),
             iconSizes.indexOf(pickerIconSize).coerceAtLeast(0)
         ) { idx ->
             val chosen = iconSizes[idx]
@@ -479,46 +614,63 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
                 adapter.notifyDataSetChanged()
             }
         }
+    }
 
+    private fun addMenuDivider(panel: LinearLayout) {
+        val c = context
         // Divider
         panel.addView(View(c).apply {
             setBackgroundColor(palette.line)
         }, LayoutParams(LayoutParams.MATCH_PARENT, c.dp(1)).apply {
-            topMargin = c.dp(8)
-            bottomMargin = c.dp(8)
+            topMargin = c.dp(DIVIDER_SPACING_DP)
+            bottomMargin = c.dp(DIVIDER_SPACING_DP)
         })
+    }
 
-        // 3. Toggle "On screen now" banner
+    private fun addShowOnScreenRow(panel: LinearLayout) {
+        val c = context
         val toggleRow = LinearLayout(c).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, c.dp(4), 0, c.dp(4))
+            setPadding(0, c.dp(ROW_PADDING_V_DP), 0, c.dp(ROW_PADDING_V_DP))
             isClickable = true
             isFocusable = true
         }
         val toggleLabel = TextView(c).apply {
             setText(R.string.picker_menu_show_on_screen)
-            textSize = 13f
+            textSize = ROW_LABEL_TEXT_SP
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(palette.cardText)
         }
         val togglePill = TextView(c).apply {
-            setCappedSpSize(11f)
+            setCappedSpSize(TOGGLE_PILL_TEXT_SP)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(c.dp(10), c.dp(4), c.dp(10), c.dp(4))
+            setPadding(
+                c.dp(TOGGLE_PILL_PADDING_H_DP), c.dp(TOGGLE_PILL_PADDING_V_DP),
+                c.dp(TOGGLE_PILL_PADDING_H_DP), c.dp(TOGGLE_PILL_PADDING_V_DP)
+            )
         }
         fun styleToggle() {
             togglePill.text = c.getString(if (showOnScreen) R.string.bubble_awake_on else R.string.bubble_awake_off)
             togglePill.background = GradientDrawable().apply {
-                cornerRadius = c.dpF(12f)
-                setColor(if (showOnScreen) palette.accent else ColorUtils.blendARGB(palette.card, palette.cardText, 0.14f))
+                cornerRadius = c.dpF(TOGGLE_PILL_CORNER_DP)
+                setColor(
+                    if (showOnScreen) palette.accent else ColorUtils.blendARGB(
+                        palette.card, palette.cardText, CARD_TINT_FRACTION
+                    )
+                )
             }
             togglePill.setTextColor(if (showOnScreen) palette.ink else palette.cardMuted)
         }
         styleToggle()
         toggleRow.addView(toggleLabel, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        toggleRow.addView(togglePill, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = c.dp(10) })
+        toggleRow.addView(
+            togglePill,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = c.dp(ROW_LABEL_GAP_DP)
+            }
+        )
         toggleRow.setOnClickListener {
             LookAndroid.tick(it, look)
             showOnScreen = !showOnScreen
@@ -527,15 +679,18 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             updateCurrentCardVisibility()
         }
         // 1.7.0 (U6): the whole row was ~28 dp tall - now a 48 dp touch target (the pill looks the same).
-        panel.addView(toggleRow, LayoutParams(LayoutParams.MATCH_PARENT, c.dp(48)))
+        panel.addView(toggleRow, LayoutParams(LayoutParams.MATCH_PARENT, c.dp(TOUCH_TARGET_DP)))
+    }
 
-        val availW = if (width > 0) width - c.dp(16) else c.dp(240)
+    private fun showOptionsPopup(panel: LinearLayout) {
+        val c = context
+        val availW = if (width > 0) width - c.dp(POPUP_WIDTH_INSET_DP) else c.dp(POPUP_FALLBACK_WIDTH_DP)
         // 1.7.0 (U6): room for the 48 dp segment buttons without wrapping the row labels.
-        val popupW = availW.coerceIn(c.dp(180), c.dp(280))
+        val popupW = availW.coerceIn(c.dp(POPUP_MIN_WIDTH_DP), c.dp(POPUP_MAX_WIDTH_DP))
         val popup = PopupWindow(panel, popupW, LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
-            elevation = c.dpF(12f)
+            elevation = c.dpF(POPUP_ELEVATION_DP)
             setOnDismissListener {
                 if (optionsPopup === this) optionsPopup = null
             }
@@ -543,7 +698,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         optionsPopup = popup
         val xOff = if (layoutDirection == LAYOUT_DIRECTION_RTL) 0 else menuBtn.width - popupW
         try {
-            popup.showAsDropDown(menuBtn, xOff, c.dp(6))
+            popup.showAsDropDown(menuBtn, xOff, c.dp(POPUP_Y_OFFSET_DP))
         } catch (_: Exception) {
             optionsPopup = null
         }
@@ -634,6 +789,15 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         if (searchRow.visibility != VISIBLE) return
         updateCurrentCardVisibility()
         val q = search.text?.toString()?.trim()?.lowercase().orEmpty()
+        val rows = buildRows(q)
+        adapter.rows = rows
+        adapter.notifyDataSetChanged()
+        // Favorites are hidden while filtering, so skip rebuilding them on every keystroke.
+        updateFavoriteVisibility(q)
+        updateResultMessage(rows, q)
+    }
+
+    private fun buildRows(q: String): ArrayList<Row> {
         val rows = ArrayList<Row>()
         if (q.isEmpty()) {
             if (all.isNotEmpty()) {
@@ -647,10 +811,10 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
                 }
             }
         }
-        adapter.rows = rows
-        adapter.notifyDataSetChanged()
+        return rows
+    }
 
-        // Favorites are hidden while filtering, so skip rebuilding them on every keystroke.
+    private fun updateFavoriteVisibility(q: String) {
         if (q.isEmpty() && all.isNotEmpty()) {
             val favs = prefs.favoritePackages.mapNotNull { allByPkg[it] }
             favAdapter.items = favs
@@ -661,9 +825,13 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         } else {
             favSection.visibility = GONE
         }
+    }
 
+    private fun updateResultMessage(rows: List<Row>, q: String) {
         when {
-            rows.isEmpty() && q.isNotEmpty() -> showMessage(context.getString(R.string.picker_empty_result), loading = false)
+            rows.isEmpty() && q.isNotEmpty() -> showMessage(
+                context.getString(R.string.picker_empty_result), loading = false
+            )
             rows.isEmpty() && all.isEmpty() -> showMessage(context.getString(R.string.picker_loading), loading = true)
             else -> showMessage(null, loading = false)
         }
@@ -693,11 +861,11 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
 
     private fun headerView(c: Context) = TextView(c).apply {
         setTextColor(palette.cardMuted)
-        textSize = 11f
+        textSize = SECTION_HEADER_TEXT_SP
         typeface = Typeface.DEFAULT_BOLD
-        letterSpacing = 0.08f
+        letterSpacing = HEADER_LETTER_SPACING
         isAllCaps = true
-        setPadding(c.dp(4), c.dp(14), 0, c.dp(6))
+        setPadding(c.dp(HEADER_PADDING_START_DP), c.dp(HEADER_PADDING_TOP_DP), 0, c.dp(HEADER_PADDING_BOTTOM_DP))
     }
 
     private sealed class Row {
@@ -714,7 +882,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
 
         override fun getItemId(position: Int): Long = when (val row = rows[position]) {
             is Row.Header -> -1L - row.text.hashCode().toLong()
-            is Row.App -> row.item.packageName.hashCode().toLong() and 0xFFFFFFFFL
+            is Row.App -> row.item.packageName.hashCode().toLong() and PACKAGE_HASH_MASK
         }
 
         override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
@@ -724,7 +892,9 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             val c = parent.context
             return if (viewType == 0) {
                 val tv = headerView(c).apply {
-                    layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT)
+                    layoutParams = RecyclerView.LayoutParams(
+                        RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT
+                    )
                 }
                 object : RecyclerView.ViewHolder(tv) {}
             } else {
@@ -751,7 +921,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         }
 
         override fun getItemId(position: Int): Long =
-            items[position].packageName.hashCode().toLong() and 0xFFFFFFFFL
+            items[position].packageName.hashCode().toLong() and PACKAGE_HASH_MASK
 
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -777,7 +947,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         }
         private val name = TextView(c).apply {
             setTextColor(palette.cardText)
-            textSize = 11f
+            textSize = APP_NAME_TEXT_SP
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
@@ -787,7 +957,10 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             (itemView as LinearLayout).apply {
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(c.dp(4), c.dp(8), c.dp(4), c.dp(8))
+                setPadding(
+                    c.dp(APP_CELL_PADDING_H_DP), c.dp(APP_CELL_PADDING_V_DP),
+                    c.dp(APP_CELL_PADDING_H_DP), c.dp(APP_CELL_PADDING_V_DP)
+                )
                 isClickable = true
                 isFocusable = true
                 isLongClickable = true
@@ -797,7 +970,12 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
                 layoutParams = RecyclerView.LayoutParams(itemWidth, RecyclerView.LayoutParams.WRAP_CONTENT)
                 val iconPx = c.dp(iconDpFor(pickerIconSize))
                 addView(icon, LayoutParams(iconPx, iconPx))
-                addView(name, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = c.dp(6) })
+                addView(
+                    name,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = c.dp(APP_NAME_TOP_MARGIN_DP)
+                    }
+                )
                 setOnClickListener {
                     val item = boundItem ?: return@setOnClickListener
                     LookAndroid.tick(it, look)
@@ -835,9 +1013,9 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             icon.setImageDrawable(item.image)
             name.text = item.appName
             name.textSize = when (pickerIconSize) {
-                IconSize.S -> 10f
-                IconSize.M -> 11f
-                IconSize.L -> 12f
+                IconSize.S -> APP_NAME_S_SP
+                IconSize.M -> APP_NAME_M_SP
+                IconSize.L -> APP_NAME_L_SP
             }
             // Holders are reused, so a live theme change must recolour the name here.
             name.setTextColor(palette.cardText)

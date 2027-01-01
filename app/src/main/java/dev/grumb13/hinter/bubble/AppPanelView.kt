@@ -16,6 +16,8 @@ import androidx.core.graphics.createBitmap
 import dev.grumb13.hinter.lib.useHybridPanel
 import java.util.concurrent.Executor
 
+private const val MS_PER_SECOND = 1000.0
+
 /**
  * Shows one app's virtual display live inside the panel.
  *
@@ -85,7 +87,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         deliverFrames()
         val now = SystemClock.uptimeMillis()
         val ms = now - lookedAt
-        val fps = if (ms > 0) (frameCount - lookedFrames) * 1000.0 / ms else 0.0
+        val fps = if (ms > 0) (frameCount - lookedFrames) * MS_PER_SECOND / ms else 0.0
         lookedFrames = frameCount
         lookedAt = now
         return fps to ms
@@ -104,7 +106,10 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         frameCount = 0L
         lookedFrames = 0L
         lookedAt = SystemClock.uptimeMillis()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && useHybridPanel(context) && !HybridPictureView.failed) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && useHybridPanel(context) &&
+                !HybridPictureView.failed
+        ) {
             showHybrid(key, spec)
         } else {
             showTexture(key, spec)
@@ -203,9 +208,12 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
      */
     fun capture(): Bitmap? {
         val s = spec ?: return null
-        if (hybrid != null) return grabHybrid(s.width, s.height)
-        val tv = texture ?: return null
-        if (!sawFrame || !tv.isAvailable) return null
+        return if (hybrid != null) grabHybrid(s.width, s.height) else captureTexture(s)
+    }
+
+    private fun captureTexture(s: DisplaySpec): Bitmap? {
+        val tv = texture
+        if (tv == null || !sawFrame || !tv.isAvailable) return null
         return try {
             tv.getBitmap(s.width, s.height)
         } catch (_: Exception) {
@@ -215,9 +223,14 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         }
     }
 
-    /** [capture] without holding up the main thread where the picture allows it: read back on [on], [then] on the main thread. */
+    /**
+     * [capture] without holding up the main thread where the picture allows it: read back on [on], [then] on the main
+     * thread.
+     */
     fun captureLater(on: Executor, then: (Bitmap?) -> Unit) {
-        if (sawFrame && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hybrid?.copyLater(on, then) == true) return
+        if (sawFrame && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hybrid?.copyLater(on, then) == true) {
+            return
+        }
         then(capture())
     }
 
@@ -229,9 +242,17 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
      * drawing in a window.
      */
     fun snapshot(): Bitmap? {
-        if (hybrid != null) return if (width > 0 && height > 0) grabHybrid(maxOf(1, width / 2), maxOf(1, height / 2), readable = false) else null
-        val tv = texture ?: return null
-        if (!sawFrame || !tv.isAvailable || tv.width <= 0 || tv.height <= 0) return null
+        if (hybrid != null) return snapshotHybrid()
+        return snapshotTexture()
+    }
+
+    private fun snapshotHybrid(): Bitmap? = if (width > 0 && height > 0) grabHybrid(
+        maxOf(1, width / 2), maxOf(1, height / 2), readable = false
+    ) else null
+
+    private fun snapshotTexture(): Bitmap? {
+        val tv = texture
+        if (tv == null || !snapshotReady(tv)) return null
         return try {
             tv.getBitmap(maxOf(1, tv.width / 2), maxOf(1, tv.height / 2))
         } catch (_: Exception) {
@@ -241,19 +262,32 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
         }
     }
 
+    private fun snapshotReady(tv: TextureView): Boolean =
+        sawFrame && availableWithSize(tv)
+
+    private fun availableWithSize(tv: TextureView): Boolean =
+        tv.isAvailable && tv.width > 0 && tv.height > 0
+
     /**
      * Lab6b: true when the frame shown now has a picture, false while it is
      * still plain black (see [PanelPicture]). A sample it cannot take counts
      * as a picture, so this never holds anything up. Main thread only.
      */
-    fun hasPicture(): Boolean {
-        if (hybrid != null) {
-            if (!sawFrame) return false
-            val b = grabHybrid(PanelPicture.SAMPLE_W, PanelPicture.SAMPLE_H) ?: return true
-            return hasPicture(b)
-        }
-        val tv = texture ?: return true
-        if (!sawFrame || !tv.isAvailable) return false
+    fun hasPicture(): Boolean = if (hybrid != null) hasHybridPicture() else hasTexturePicture()
+
+    private fun hasHybridPicture(): Boolean {
+        if (!sawFrame) return false
+        val b = grabHybrid(PanelPicture.SAMPLE_W, PanelPicture.SAMPLE_H)
+        return if (b == null) true else hasPicture(b)
+    }
+
+    private fun hasTexturePicture(): Boolean {
+        val tv = texture
+        if (tv == null) return true
+        return if (!sawFrame || !tv.isAvailable) false else sampleHasPicture(tv)
+    }
+
+    private fun sampleHasPicture(tv: TextureView): Boolean {
         return try {
             val b = probe ?: createBitmap(PanelPicture.SAMPLE_W, PanelPicture.SAMPLE_H).also { probe = it }
             val px = probePixels ?: IntArray(PanelPicture.SAMPLE_W * PanelPicture.SAMPLE_H).also { probePixels = it }
@@ -333,7 +367,15 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val k = key ?: return false
+        return dispatchWithSpec(ev, k)
+    }
+
+    private fun dispatchWithSpec(ev: MotionEvent, k: String): Boolean {
         val s = spec ?: return false
+        return dispatchTouchToDisplay(ev, k, s)
+    }
+
+    private fun dispatchTouchToDisplay(ev: MotionEvent, k: String, s: DisplaySpec): Boolean {
         if (width <= 0 || height <= 0) return true
         val copy = MotionEvent.obtain(ev)
         toDisplay.setScale(s.width.toFloat() / width, s.height.toFloat() / height)

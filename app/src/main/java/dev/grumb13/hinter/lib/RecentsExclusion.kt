@@ -7,6 +7,9 @@ import android.util.Log
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 
+private const val MAX_TASKS = 100
+private const val ERROR_CHARS = 160
+
 /**
  * Keeps the apps in Hinter's bubble displays out of the main screen's Recents,
  * and gives them back to Recents once they are on the main screen again.
@@ -92,7 +95,7 @@ object RecentsExclusion {
         try {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             @Suppress("DEPRECATION")
-            val running = am.getRunningTasks(100)
+            val running = am.getRunningTasks(MAX_TASKS)
             val byId = HashMap<Int, ActivityManager.RunningTaskInfo>()
             val spots = running.mapNotNull { t ->
                 val display = displayOf(t) ?: return@mapNotNull null
@@ -114,8 +117,8 @@ object RecentsExclusion {
                 "hidden now ${excluded.sorted()}"
             Log.i(TAG, lastLog)
             lastLog
-        } catch (e: Throwable) {
-            failed(e, "sync")
+        } catch (expected: Throwable) {
+            failed(expected, "sync")
         }
     }
 
@@ -129,7 +132,7 @@ object RecentsExclusion {
         try {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             @Suppress("DEPRECATION")
-            val running = am.getRunningTasks(100)
+            val running = am.getRunningTasks(MAX_TASKS)
             val byId = running.associateBy { it.taskId }
             val ids = giveBackPlan(running.map { TaskApp(it.taskId, packagesOf(it)) }, pkg, excluded)
             if (ids.isEmpty()) return "recents: nothing of $pkg hidden"
@@ -140,15 +143,15 @@ object RecentsExclusion {
             lastLog = "recents: gave back ${ids.sorted()} before closing $pkg, hidden now ${excluded.sorted()}"
             Log.i(TAG, lastLog)
             lastLog
-        } catch (e: Throwable) {
-            failed(e, "giving back $pkg")
+        } catch (expected: Throwable) {
+            failed(expected, "giving back $pkg")
         }
     }
 
     /** Records a failure; a missing hidden API or a refused permission stops all later calls. */
     private fun failed(e: Throwable, what: String): String {
         val cause = (e as? InvocationTargetException)?.targetException ?: e
-        val msg = "${cause.javaClass.simpleName}: ${cause.message}".take(160)
+        val msg = "${cause.javaClass.simpleName}: ${cause.message}".take(ERROR_CHARS)
         lastLog = if (cause is ReflectiveOperationException || cause is SecurityException ||
             cause is LinkageError
         ) {
@@ -176,7 +179,7 @@ object RecentsExclusion {
     }
 
     private fun tokenOf(t: ActivityManager.RunningTaskInfo): Any =
-        t.javaClass.getField("token").get(t) ?: throw IllegalStateException("task ${t.taskId} has no token")
+        t.javaClass.getField("token").get(t) ?: error("task ${t.taskId} has no token")
 
     /** The hidden WindowContainerTransaction API, resolved once. */
     private val api by lazy { Api() }
@@ -190,9 +193,9 @@ object RecentsExclusion {
         )
         private val organizer: Any = run {
             val atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
-                ?: throw IllegalStateException("no ActivityTaskManager service")
+                ?: error("no ActivityTaskManager service")
             atm.javaClass.getMethod("getWindowOrganizerController").invoke(atm)
-                ?: throw IllegalStateException("no WindowOrganizerController")
+                ?: error("no WindowOrganizerController")
         }
         private val applyTransaction: Method = organizer.javaClass.methods.first {
             it.name == "applyTransaction" && it.parameterTypes.size == 1

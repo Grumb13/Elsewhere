@@ -40,8 +40,12 @@ class DisplayScaleTest {
             val s = DisplayScale.scaled(p, pct)
             assertNotNull("$p at $pct %", s)
             s!!
-            assertEquals("$p -> $s width dp", DisplayScale.dp(p.width, p.densityDpi), DisplayScale.dp(s.width, s.densityDpi))
-            assertEquals("$p -> $s height dp", DisplayScale.dp(p.height, p.densityDpi), DisplayScale.dp(s.height, s.densityDpi))
+            assertEquals(
+                "$p -> $s width dp", DisplayScale.dp(p.width, p.densityDpi), DisplayScale.dp(s.width, s.densityDpi)
+            )
+            assertEquals(
+                "$p -> $s height dp", DisplayScale.dp(p.height, p.densityDpi), DisplayScale.dp(s.height, s.densityDpi)
+            )
             assertTrue("$p -> $s about $pct %", kotlin.math.abs(s.width * 100.0 / p.width - pct) < 2.0)
         }
     }

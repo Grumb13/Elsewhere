@@ -54,7 +54,10 @@ class ClientCleanupTrackerTest {
             t.run("$audio set $pkg PLAY_AUDIO ignore", error)
             t.run("$audio set $pkg PLAY_AUDIO foreground", error)
             t.run("$game reset $pkg", error)
-            assertEquals(listOf("$audio set $pkg PLAY_AUDIO foreground", "$game mode battery $pkg", "$game reset $pkg"), t.cleanupCommands())
+            assertEquals(
+                listOf("$audio set $pkg PLAY_AUDIO foreground", "$game mode battery $pkg", "$game reset $pkg"),
+                t.cleanupCommands()
+            )
             t.run("$audio set $pkg PLAY_AUDIO foreground", "")
             t.run("$game reset $pkg", "")
             assertTrue(t.cleanupCommands().isEmpty())
@@ -65,7 +68,9 @@ class ClientCleanupTrackerTest {
     fun deathRestoresOnlySuccessfulMutesWithKnownPriorMode() {
         val t = ClientCleanupTracker()
         val cmd = "/system/bin/cmd appops"
-        for ((p, mode) in listOf(pkg to "foreground", "com.quiet" to "ignore", "com.failed" to "allow", "com.unknown" to "other")) {
+        for ((p, mode) in listOf(
+            pkg to "foreground", "com.quiet" to "ignore", "com.failed" to "allow", "com.unknown" to "other"
+        )) {
             t.run("$cmd get $p PLAY_AUDIO", "PLAY_AUDIO: $mode")
             t.run("$cmd set $p PLAY_AUDIO ignore", if (p == "com.failed") "Permission denied" else "")
         }
@@ -119,7 +124,10 @@ class ClientCleanupTrackerTest {
     @Test
     fun fpsCapRestoresTheModeSeenBeforeIt() {
         val t = ClientCleanupTracker()
-        t.run("/system/bin/cmd game list-modes $pkg", "package: $pkg, current mode: performance, available game modes: [standard,performance]")
+        t.run(
+            "/system/bin/cmd game list-modes $pkg",
+            "package: $pkg, current mode: performance, available game modes: [standard,performance]"
+        )
         t.run("/system/bin/cmd game set --fps 30 $pkg", "")
         assertEquals(
             listOf("/system/bin/cmd game mode performance $pkg", "/system/bin/cmd game reset $pkg"),

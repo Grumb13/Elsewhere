@@ -10,11 +10,14 @@ import dev.grumb13.hinter.bubble.IconSize
 import dev.grumb13.hinter.bubble.PanelSize
 import dev.grumb13.hinter.bubble.VideoMode
 
+private const val SIDEBAR_CENTRE_DEFAULT = 0.45f
+private const val DENSITY_SCALE_DEFAULT = 0.6f
+
 /**
  * @author legendsayantan
  */
 class Prefs(val context: Context) {
-    val prefs: SharedPreferences = context.getSharedPreferences("config", Context.MODE_PRIVATE)
+    private val store: SharedPreferences = context.getSharedPreferences("config", Context.MODE_PRIVATE)
     private val runtimePrefs: SharedPreferences =
         context.getSharedPreferences("runtime_state", Context.MODE_PRIVATE)
 
@@ -24,23 +27,23 @@ class Prefs(val context: Context) {
         set(value) { runtimePrefs.edit { putBoolean("notificationChoiceSeen", value) } }
 
     var allowedMiuiPerms: Boolean
-        get() = runtimePrefs.getBoolean("allowedMiuiPerms", prefs.getBoolean("allowedMiuiPerms", false))
+        get() = runtimePrefs.getBoolean("allowedMiuiPerms", store.getBoolean("allowedMiuiPerms", false))
         set(value) {
             runtimePrefs.edit { putBoolean("allowedMiuiPerms", value) }
         }
 
     /** The "Show bubble" switch on the main screen. On by default. */
     var bubbleEnabled: Boolean
-        get() = prefs.getBoolean("bubbleEnabled", true)
+        get() = store.getBoolean("bubbleEnabled", true)
         set(value) {
-            prefs.edit { putBoolean("bubbleEnabled", value) }
+            store.edit { putBoolean("bubbleEnabled", value) }
         }
 
     /** Favorite apps in the picker's top row, in the order they were added. */
     var favoritePackages: List<String>
-        get() = prefs.getString("favoritePackages", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        get() = store.getString("favoritePackages", "").orEmpty().split('\n').filter { it.isNotBlank() }
         set(value) {
-            prefs.edit { putString("favoritePackages", value.joinToString("\n")) }
+            store.edit { putString("favoritePackages", value.joinToString("\n")) }
         }
 
     /** Adds [pkg] to the favorites, or removes it when it is one. Returns whether it is a favorite now. */
@@ -61,16 +64,16 @@ class Prefs(val context: Context) {
         val k = FPS_KEYS.getValue(kind)
         return FpsPolicy.row(
             kind,
-            storedOn = if (prefs.contains(k.on)) prefs.getBoolean(k.on, false) else null,
-            storedFps = if (prefs.contains(k.fps)) prefs.getInt(k.fps, FpsPolicy.FIRST_ON) else null,
-            legacyFps = k.legacy?.let { if (prefs.contains(it)) prefs.getInt(it, FpsPolicy.LEGACY_NO_LIMIT) else null },
-            legacySwitch = k.legacySwitch?.let { if (prefs.contains(it)) prefs.getBoolean(it, false) else null }
+            storedOn = if (store.contains(k.on)) store.getBoolean(k.on, false) else null,
+            storedFps = if (store.contains(k.fps)) store.getInt(k.fps, FpsPolicy.FIRST_ON) else null,
+            legacyFps = k.legacy?.let { if (store.contains(it)) store.getInt(it, FpsPolicy.LEGACY_NO_LIMIT) else null },
+            legacySwitch = k.legacySwitch?.let { if (store.contains(it)) store.getBoolean(it, false) else null }
         )
     }
 
     fun setFpsRow(kind: FpsPolicy.Kind, row: FpsPolicy.Row) {
         val k = FPS_KEYS.getValue(kind)
-        prefs.edit {
+        store.edit {
             putBoolean(k.on, row.on)
             putInt(k.fps, row.fps)
         }
@@ -78,14 +81,14 @@ class Prefs(val context: Context) {
 
     /** 1.6.7: [pkg]'s own choice for [kind] from its menu in the bubble, or null (it follows Settings). */
     fun appFps(kind: FpsPolicy.Kind, pkg: String): Int? =
-        FpsPolicy.sanitizeApp(kind, parseIntMap(prefs.getString(FPS_KEYS.getValue(kind).perApp, null))[pkg])
+        FpsPolicy.sanitizeApp(kind, parseIntMap(store.getString(FPS_KEYS.getValue(kind).perApp, null))[pkg])
 
     /** Sets [pkg]'s own choice for [kind]; null removes it (back to Settings). */
     fun setAppFps(kind: FpsPolicy.Kind, pkg: String, value: Int?) {
         val key = FPS_KEYS.getValue(kind).perApp
-        val map = parseIntMap(prefs.getString(key, null)).toMutableMap()
+        val map = parseIntMap(store.getString(key, null)).toMutableMap()
         if (value == null) map.remove(pkg) else map[pkg] = value
-        prefs.edit { putString(key, formatIntMap(map)) }
+        store.edit { putString(key, formatIntMap(map)) }
     }
 
     /** The limit [kind] gives [pkg] now: its own choice over Settings ([FpsPolicy.appLimit]). */
@@ -96,7 +99,9 @@ class Prefs(val context: Context) {
 
     /** True when some app has an own choice that sets a limit. */
     fun anyAppFpsLimit(): Boolean = FpsPolicy.Kind.entries.any { kind ->
-        parseIntMap(prefs.getString(FPS_KEYS.getValue(kind).perApp, null)).values.any { FpsPolicy.sanitizeApp(kind, it)?.let { v -> v > 0 } == true }
+        parseIntMap(store.getString(FPS_KEYS.getValue(kind).perApp, null)).values.any {
+            FpsPolicy.sanitizeApp(kind, it)?.let { v -> v > 0 } == true
+        }
     }
 
     /** Removes every own choice of [pkg] (its menu's Reset); the panel size stays. */
@@ -107,15 +112,15 @@ class Prefs(val context: Context) {
      * What applies: 100 (the switch off, the default), 80 or 75.
      */
     var bubbleScalePercent: Int
-        get() = DisplayScale.sanitize(prefs.getInt("bubbleScalePercent", DisplayScale.DEFAULT))
+        get() = DisplayScale.sanitize(store.getInt("bubbleScalePercent", DisplayScale.DEFAULT))
         set(value) {
             val before = bubbleScalePercent
-            prefs.edit {
+            store.edit {
                 putInt("bubbleScalePercent", value)
                 // The switch remembers its value ([bubbleScaleLast]): keep it when switching off.
                 if (value in DisplayScale.ON_CHOICES) {
                     putInt("bubbleScaleLast", value)
-                } else if (before in DisplayScale.ON_CHOICES && !prefs.contains("bubbleScaleLast")) {
+                } else if (before in DisplayScale.ON_CHOICES && !store.contains("bubbleScaleLast")) {
                     putInt("bubbleScaleLast", before)
                 }
             }
@@ -123,21 +128,21 @@ class Prefs(val context: Context) {
 
     /** The value the switch turns on with - the last chosen 80 / 75 (first time 80). */
     var bubbleScaleLast: Int
-        get() = prefs.getInt("bubbleScaleLast", 0).takeIf { it in DisplayScale.ON_CHOICES }
+        get() = store.getInt("bubbleScaleLast", 0).takeIf { it in DisplayScale.ON_CHOICES }
             ?: bubbleScalePercent.takeIf { it in DisplayScale.ON_CHOICES }
             ?: DisplayScale.FIRST_ON
         set(value) {
-            prefs.edit { putInt("bubbleScaleLast", value) }
+            store.edit { putInt("bubbleScaleLast", value) }
         }
 
     /** [pkg]'s own resolution from its menu (100 / 80 / 75), or null (it follows Settings). */
     fun appScale(pkg: String): Int? =
-        parseIntMap(prefs.getString("appScale", null))[pkg]?.takeIf { it in DisplayScale.CHOICES }
+        parseIntMap(store.getString("appScale", null))[pkg]?.takeIf { it in DisplayScale.CHOICES }
 
     fun setAppScale(pkg: String, value: Int?) {
-        val map = parseIntMap(prefs.getString("appScale", null)).toMutableMap()
+        val map = parseIntMap(store.getString("appScale", null)).toMutableMap()
         if (value == null) map.remove(pkg) else map[pkg] = value
-        prefs.edit { putString("appScale", formatIntMap(map)) }
+        store.edit { putString("appScale", formatIntMap(map)) }
     }
 
     /** The resolution [pkg] gets when it is added: its own choice over Settings. */
@@ -149,23 +154,23 @@ class Prefs(val context: Context) {
 
     /** 1.7.0 Settings → Panel → Mute hidden apps. Off by default (Marco, 18/12 mockup). */
     var muteHidden: Boolean
-        get() = prefs.getBoolean("muteHidden", false)
+        get() = store.getBoolean("muteHidden", false)
         set(value) {
-            prefs.edit { putBoolean("muteHidden", value) }
+            store.edit { putBoolean("muteHidden", value) }
         }
 
     /** 1.7.0 Settings → Performance → 60 Hz while you play. Off by default. */
     var sixtyWhilePlaying: Boolean
-        get() = prefs.getBoolean("sixtyWhilePlaying", false)
+        get() = store.getBoolean("sixtyWhilePlaying", false)
         set(value) {
-            prefs.edit { putBoolean("sixtyWhilePlaying", value) }
+            store.edit { putBoolean("sixtyWhilePlaying", value) }
         }
 
     /** 1.7.0 Settings → Performance → Steady performance while you play. Off by default. */
     var steadyWhilePlaying: Boolean
-        get() = prefs.getBoolean("steadyWhilePlaying", false)
+        get() = store.getBoolean("steadyWhilePlaying", false)
         set(value) {
-            prefs.edit { putBoolean("steadyWhilePlaying", value) }
+            store.edit { putBoolean("steadyWhilePlaying", value) }
         }
 
     /**
@@ -173,9 +178,9 @@ class Prefs(val context: Context) {
      * turns the video on its side to fill the panel.
      */
     var videoMode: VideoMode
-        get() = VideoMode.fromKey(prefs.getString("videoMode", null))
+        get() = VideoMode.fromKey(store.getString("videoMode", null))
         set(value) {
-            prefs.edit { putString("videoMode", value.key) }
+            store.edit { putString("videoMode", value.key) }
         }
 
     /** The Settings switch behind [t]. */
@@ -187,12 +192,12 @@ class Prefs(val context: Context) {
 
     /** [pkg]'s own choice for [t] from its menu, or null (it follows Settings). */
     fun appToggle(t: AppToggle, pkg: String): Boolean? =
-        parseIntMap(prefs.getString(t.key, null))[pkg]?.let { it != 0 }
+        parseIntMap(store.getString(t.key, null))[pkg]?.let { it != 0 }
 
     fun setAppToggle(t: AppToggle, pkg: String, value: Boolean?) {
-        val map = parseIntMap(prefs.getString(t.key, null)).toMutableMap()
+        val map = parseIntMap(store.getString(t.key, null)).toMutableMap()
         if (value == null) map.remove(pkg) else map[pkg] = if (value) 1 else 0
-        prefs.edit { putString(t.key, formatIntMap(map)) }
+        store.edit { putString(t.key, formatIntMap(map)) }
     }
 
     /** What applies to [pkg]: its own choice over Settings. */
@@ -200,19 +205,19 @@ class Prefs(val context: Context) {
 
     /** 1.7.0: [pkg]'s own orientation in the bubble (true = landscape), or null (from its manifest). */
     fun appLandscape(pkg: String): Boolean? =
-        parseIntMap(prefs.getString("appLandscape", null))[pkg]?.let { it != 0 }
+        parseIntMap(store.getString("appLandscape", null))[pkg]?.let { it != 0 }
 
     fun setAppLandscape(pkg: String, landscape: Boolean?) {
-        val map = parseIntMap(prefs.getString("appLandscape", null)).toMutableMap()
+        val map = parseIntMap(store.getString("appLandscape", null)).toMutableMap()
         if (landscape == null) map.remove(pkg) else map[pkg] = if (landscape) 1 else 0
-        prefs.edit { putString("appLandscape", formatIntMap(map)) }
+        store.edit { putString("appLandscape", formatIntMap(map)) }
     }
 
     /** 1.6.5 Settings → Troubleshooting → Measure hitches in the panel ([PanelHitchWatch]). On by default. */
     var measureHitches: Boolean
-        get() = prefs.getBoolean("measureHitches", true)
+        get() = store.getBoolean("measureHitches", true)
         set(value) {
-            prefs.edit { putBoolean("measureHitches", value) }
+            store.edit { putBoolean("measureHitches", value) }
         }
 
     /**
@@ -220,16 +225,16 @@ class Prefs(val context: Context) {
      * Hide) - false: the panel closes (as before); true: another app in the bubble takes it.
      */
     var dragAwayShowsNext: Boolean
-        get() = prefs.getBoolean("dragAwayShowsNext", false)
+        get() = store.getBoolean("dragAwayShowsNext", false)
         set(value) {
-            prefs.edit { putBoolean("dragAwayShowsNext", value) }
+            store.edit { putBoolean("dragAwayShowsNext", value) }
         }
 
     /** Hide Android's secondary-display taskbar and extra status bar in non-game apps. On by default. */
     var hideNonGameSystemBar: Boolean
-        get() = prefs.getBoolean("hideNonGameSystemBar", true)
+        get() = store.getBoolean("hideNonGameSystemBar", true)
         set(value) {
-            prefs.edit { putBoolean("hideNonGameSystemBar", value) }
+            store.edit { putBoolean("hideNonGameSystemBar", value) }
         }
 
     /**
@@ -263,7 +268,7 @@ class Prefs(val context: Context) {
         set(value) = writeRuntimeMap("mutedApps", value)
 
     private fun readRuntimeMap(key: String): Map<String, String> {
-        val raw = runtimePrefs.getString(key, null) ?: prefs.getString(key, "").orEmpty()
+        val raw = runtimePrefs.getString(key, null) ?: store.getString(key, "").orEmpty()
         return raw.split('\n')
             .mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() } }
             .associate { it[0] to it[1] }
@@ -273,8 +278,8 @@ class Prefs(val context: Context) {
         runtimePrefs.edit(commit = true) {
             putString(key, value.entries.joinToString("\n") { "${it.key}=${it.value}" })
         }
-        if (prefs.contains(key)) {
-            prefs.edit { remove(key) }
+        if (store.contains(key)) {
+            store.edit { remove(key) }
         }
     }
 
@@ -285,7 +290,7 @@ class Prefs(val context: Context) {
 
     var awakePackages: Set<String>
         get() = synchronized(awakeLock) {
-            val raw = prefs.getString("awakePackages", "").orEmpty()
+            val raw = store.getString("awakePackages", "").orEmpty()
             if (raw == cachedAwakeRaw) return cachedAwakeSet
             val parsed = if (raw.isEmpty()) emptySet() else raw.split('\n').filter { it.isNotBlank() }.toSet()
             cachedAwakeRaw = raw
@@ -296,7 +301,7 @@ class Prefs(val context: Context) {
             val formatted = value.sorted().joinToString("\n")
             cachedAwakeRaw = formatted
             cachedAwakeSet = value.toSet()
-            prefs.edit { putString("awakePackages", formatted) }
+            store.edit { putString("awakePackages", formatted) }
         }
 
     fun isAwake(pkg: String): Boolean = pkg in awakePackages
@@ -321,23 +326,23 @@ class Prefs(val context: Context) {
 
     /** Lab 8: where the sidebar handle sits - its centre as a part of the screen height. */
     var sidebarCentre: Float
-        get() = prefs.getFloat("sidebarCentre", 0.45f)
+        get() = store.getFloat("sidebarCentre", SIDEBAR_CENTRE_DEFAULT)
         set(value) {
-            prefs.edit { putFloat("sidebarCentre", value) }
+            store.edit { putFloat("sidebarCentre", value) }
         }
 
     /** Lab 8b: the screen edge the sidebar sits in. Right by default. */
     var sidebarOnRight: Boolean
-        get() = prefs.getBoolean("sidebarOnRight", true)
+        get() = store.getBoolean("sidebarOnRight", true)
         set(value) {
-            prefs.edit { putBoolean("sidebarOnRight", value) }
+            store.edit { putBoolean("sidebarOnRight", value) }
         }
 
     /** Lab 8b: seconds without a touch before the bar alone hides; 0 = never. 5 by default. */
     var sidebarHideSeconds: Int
-        get() = prefs.getInt("sidebarHideSeconds", SidebarSettings.HIDE_DEFAULT_S)
+        get() = store.getInt("sidebarHideSeconds", SidebarSettings.HIDE_DEFAULT_S)
         set(value) {
-            prefs.edit { putInt("sidebarHideSeconds", value) }
+            store.edit { putInt("sidebarHideSeconds", value) }
         }
 
     /**
@@ -345,9 +350,9 @@ class Prefs(val context: Context) {
      * height. NaN until set: then it follows [sidebarCentre] (lab 8).
      */
     var sidebarCentreLand: Float
-        get() = prefs.getFloat("sidebarCentreLand", Float.NaN)
+        get() = store.getFloat("sidebarCentreLand", Float.NaN)
         set(value) {
-            prefs.edit { putFloat("sidebarCentreLand", value) }
+            store.edit { putFloat("sidebarCentreLand", value) }
         }
 
     /** Lab 9: the overlay's look and feel (bubble/Look.kt). */
@@ -355,12 +360,12 @@ class Prefs(val context: Context) {
         // 1.7.0: parsed once (it reads ~40 keys from a copy of the whole file), shared by
         // every Prefs; only this setter writes these keys, and it drops the copy.
         get() {
-            watchLook(prefs)
-            return lookCache ?: dev.grumb13.hinter.bubble.LookSettings.fromMap(prefs.all).also { lookCache = it }
+            watchLook(store)
+            return lookCache ?: dev.grumb13.hinter.bubble.LookSettings.fromMap(store.all).also { lookCache = it }
         }
         set(value) {
             lookCache = null
-            prefs.edit {
+            store.edit {
                 dev.grumb13.hinter.bubble.LookSettings.colorPrefKeys.forEach { remove(it) }
                 value.toMap().forEach { (k, v) ->
                     when (v) {
@@ -374,52 +379,52 @@ class Prefs(val context: Context) {
 
     /** Size of the "+" app picker panel, independent from individual apps. */
     var pickerPanelSize: PanelSize
-        get() = PanelSize.fromKey(prefs.getString("pickerPanelSize", null)) ?: look.panelSize
+        get() = PanelSize.fromKey(store.getString("pickerPanelSize", null)) ?: look.panelSize
         set(value) {
-            prefs.edit { putString("pickerPanelSize", value.key) }
+            store.edit { putString("pickerPanelSize", value.key) }
         }
 
     /** Icon size in the "+" app picker grid and favorites row (S / M / L). */
     var pickerIconSize: IconSize
         get() {
-            val k = prefs.getString("pickerIconSize", null)
+            val k = store.getString("pickerIconSize", null)
             return IconSize.entries.firstOrNull { it.key == k } ?: IconSize.M
         }
         set(value) {
-            prefs.edit { putString("pickerIconSize", value.key) }
+            store.edit { putString("pickerIconSize", value.key) }
         }
 
     /** Whether the "+" app picker shows the 1-tap "On screen now" quick-add banner. */
     var pickerShowOnScreen: Boolean
-        get() = prefs.getBoolean("pickerShowOnScreen", true)
+        get() = store.getBoolean("pickerShowOnScreen", true)
         set(value) {
-            prefs.edit { putBoolean("pickerShowOnScreen", value) }
+            store.edit { putBoolean("pickerShowOnScreen", value) }
         }
 
     /** Saved panel size for [pkg], falling back to the default [look.panelSize]. */
     fun appPanelSize(pkg: String): PanelSize =
-        parsePanelSizes(prefs.getString("appPanelSizes", null))[pkg] ?: look.panelSize
+        parsePanelSizes(store.getString("appPanelSizes", null))[pkg] ?: look.panelSize
 
     /** Saves [size] for [pkg] without touching other apps or the picker. */
     fun setAppPanelSize(pkg: String, size: PanelSize) {
-        val map = parsePanelSizes(prefs.getString("appPanelSizes", null)).toMutableMap()
+        val map = parsePanelSizes(store.getString("appPanelSizes", null)).toMutableMap()
         map[pkg] = size
-        prefs.edit { putString("appPanelSizes", formatPanelSizes(map)) }
+        store.edit { putString("appPanelSizes", formatPanelSizes(map)) }
     }
 
     // Upstream density preference. The bubble passes the phone's own density
     // explicitly (MediaCore.setupVirtualDisplay densityDpi), so these only
     // apply to callers that don't.
     var densityAuto: Boolean
-        get() = prefs.getBoolean("densityAuto", false)
+        get() = store.getBoolean("densityAuto", false)
         set(value) {
-            prefs.edit { putBoolean("densityAuto", value) }
+            store.edit { putBoolean("densityAuto", value) }
         }
 
     var densityScale: Float
-        get() = prefs.getFloat("densityScale", 0.6f)
+        get() = store.getFloat("densityScale", DENSITY_SCALE_DEFAULT)
         set(value) {
-            prefs.edit { putFloat("densityScale", value) }
+            store.edit { putFloat("densityScale", value) }
         }
 
     companion object {
@@ -440,11 +445,15 @@ class Prefs(val context: Context) {
             }
         }
 
-        private class FpsKeys(val on: String, val fps: String, val legacy: String?, val legacySwitch: String?, val perApp: String)
+        private class FpsKeys(
+            val on: String, val fps: String, val legacy: String?, val legacySwitch: String?, val perApp: String
+        )
 
         private val FPS_KEYS = mapOf(
             FpsPolicy.Kind.HIDDEN to FpsKeys("fpsHiddenOn", "fpsHidden", "hiddenFps", "hiddenFpsCap", "appFpsHidden"),
-            FpsPolicy.Kind.SCREEN_OFF to FpsKeys("fpsScreenOffOn", "fpsScreenOff", "screenOffFps", null, "appFpsScreenOff"),
+            FpsPolicy.Kind.SCREEN_OFF to FpsKeys(
+                "fpsScreenOffOn", "fpsScreenOff", "screenOffFps", null, "appFpsScreenOff"
+            ),
             FpsPolicy.Kind.HOT to FpsKeys("fpsHotOn", "fpsHot", "hotFps", null, "appFpsHot"),
             FpsPolicy.Kind.PLAYING to FpsKeys("fpsPlayingOn", "fpsPlaying", null, null, "appFpsPlaying")
         )
@@ -461,7 +470,9 @@ class Prefs(val context: Context) {
             return out
         }
 
-        internal fun formatIntMap(map: Map<String, Int>): String = map.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        internal fun formatIntMap(map: Map<String, Int>): String = map.entries.joinToString("\n") {
+            "${it.key}=${it.value}"
+        }
 
         internal fun parsePanelSizes(raw: String?): Map<String, PanelSize> {
             if (raw.isNullOrBlank()) return emptyMap()

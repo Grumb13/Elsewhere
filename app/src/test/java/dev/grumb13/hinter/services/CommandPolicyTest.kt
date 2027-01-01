@@ -89,6 +89,9 @@ class CommandPolicyTest {
 
     @Test
     fun tokenizeSplitsLikeRuntimeExec() {
-        assertEquals(listOf("/system/bin/cmd", "game", "reset", pkg), CommandPolicy.tokenize("  /system/bin/cmd  game\treset $pkg "))
+        assertEquals(
+            listOf("/system/bin/cmd", "game", "reset", pkg),
+            CommandPolicy.tokenize("  /system/bin/cmd  game\treset $pkg ")
+        )
     }
 }

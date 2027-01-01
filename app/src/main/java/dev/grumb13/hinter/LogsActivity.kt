@@ -32,6 +32,8 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
+private const val RELOAD_DELAY_MS = 250L
+
 class LogsActivity : AppCompatActivity() {
     val logging by lazy { Logging(applicationContext) }
     val daysLimit by lazy { findViewById<EditText>(R.id.days) }
@@ -76,6 +78,16 @@ class LogsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_logs)
+        keepClearOfSystemBars()
+        findViewById<View>(R.id.logsBack).setOnClickListener { finish() }
+        setUpList()
+        updateLogView()
+        setUpFilters()
+        exportLogsBtn.setOnClickListener { exportLogs() }
+        clearLogsBtn.setOnClickListener { askToClearLogs() }
+    }
+
+    private fun keepClearOfSystemBars() {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
             val systemBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -86,8 +98,9 @@ class LogsActivity : AppCompatActivity() {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, maxOf(systemBars.bottom, ime.bottom))
             insets
         }
-        findViewById<View>(R.id.logsBack).setOnClickListener { finish() }
+    }
 
+    private fun setUpList() {
         logAdapter = LogAdapter { entry ->
             val cm = getSystemService(ClipboardManager::class.java)
             val text = "${entry.time} ${entry.level.name} ${entry.message.trimEnd()}"
@@ -96,8 +109,9 @@ class LogsActivity : AppCompatActivity() {
             Toast.makeText(applicationContext, R.string.logs_copied, Toast.LENGTH_SHORT).show()
         }
         findViewById<RecyclerView>(R.id.logsView).adapter = logAdapter
+    }
 
-        updateLogView()
+    private fun setUpFilters() {
         daysLimit.doOnTextChanged { text, _, _, _ ->
             val parsed = text?.toString()?.toIntOrNull()
             if (parsed == null || parsed < 0) {
@@ -128,70 +142,89 @@ class LogsActivity : AppCompatActivity() {
         descending.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) updateLogView()
         }
-        exportLogsBtn.setOnClickListener {
-            exportLogsBtn.isEnabled = false
-            val days = lastValidDays
-            io.execute {
-                try {
-                    val now = Date()
-                    val entries = logging.getLogsOf(days, false)
-                    // 1.7.0: tap positions only while the troubleshooting switch is on.
-                    val taps = Prefs(applicationContext).logTapPositions
-                    val text = LogExport.format(entries, exportHeader(now, days, entries.size, taps), tapPositions = taps)
-                    val uri = LogExport.save(applicationContext, text, now)
-                    val name = LogExport.fileName(now)
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        exportLogsBtn.isEnabled = true
-                        Toast.makeText(applicationContext, getString(R.string.logs_export_saved, name), Toast.LENGTH_LONG).show()
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            putExtra(Intent.EXTRA_SUBJECT, name)
-                            clipData = ClipData.newRawUri(name, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        try {
-                            startActivity(Intent.createChooser(send, getString(R.string.logs_export_share)))
-                        } catch (e: Exception) {
-                            logging.e("share sheet failed: ${e.javaClass.simpleName}: ${e.message}", "LogExport")
-                        }
+    }
+
+    private fun exportLogs() {
+        exportLogsBtn.isEnabled = false
+        val days = lastValidDays
+        io.execute {
+            try {
+                val now = Date()
+                val entries = logging.getLogsOf(days, false)
+                // 1.7.0: tap positions only while the troubleshooting switch is on.
+                val taps = Prefs(applicationContext).logTapPositions
+                val text =
+                    LogExport.format(entries, exportHeader(now, days, entries.size, taps), tapPositions = taps)
+                val uri = LogExport.save(applicationContext, text, now)
+                val name = LogExport.fileName(now)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    exportLogsBtn.isEnabled = true
+                    Toast.makeText(
+                        applicationContext, getString(R.string.logs_export_saved, name), Toast.LENGTH_LONG
+                    ).show()
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, name)
+                        clipData = ClipData.newRawUri(name, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                } catch (e: Exception) {
-                    logging.e("export failed: ${e.javaClass.simpleName}: ${e.message}", "LogExport")
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        exportLogsBtn.isEnabled = true
-                        Toast.makeText(applicationContext, getString(R.string.logs_export_failed, e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
-                    }
+                    openShareSheet(send)
+                }
+            } catch (expected: Exception) {
+                logging.e("export failed: ${expected.javaClass.simpleName}: ${expected.message}", "LogExport")
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    exportLogsBtn.isEnabled = true
+                    Toast.makeText(
+                        applicationContext,
+                        getString(R.string.logs_export_failed, expected.message ?: expected.javaClass.simpleName),
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
-        clearLogsBtn.setOnClickListener {
-            val days = lastValidDays
-            val message = if (days == 0) getString(R.string.logs_clear_all_message)
-            else resources.getQuantityString(R.plurals.logs_clear_confirm_message, days, days)
-            clearDialog?.dismiss()
-            var dialog: AlertDialog? = null
-            dialog = MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.logs_clear_confirm_title)
-                .setMessage(message)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.logs_clear_older) { _, _ ->
-                    clearLogsBtn.isEnabled = false
-                    io.execute {
-                        logging.clearLogsOlderThan(days)
-                        runOnUiThread {
-                            if (isFinishing || isDestroyed) return@runOnUiThread
-                            clearLogsBtn.isEnabled = true
-                            Toast.makeText(applicationContext, resources.getQuantityString(R.plurals.logs_cleared, days, days), Toast.LENGTH_LONG).show()
-                            updateLogView()
-                        }
-                    }
-                }
-                .setOnDismissListener { if (clearDialog === dialog) clearDialog = null }
-                .show()
-            clearDialog = dialog
+    }
+
+    private fun openShareSheet(send: Intent) {
+        try {
+            startActivity(Intent.createChooser(send, getString(R.string.logs_export_share)))
+        } catch (expected: Exception) {
+            logging.e("share sheet failed: ${expected.javaClass.simpleName}: ${expected.message}", "LogExport")
+        }
+    }
+
+    private fun askToClearLogs() {
+        val days = lastValidDays
+        val message = if (days == 0) getString(R.string.logs_clear_all_message)
+        else resources.getQuantityString(R.plurals.logs_clear_confirm_message, days, days)
+        clearDialog?.dismiss()
+        var dialog: AlertDialog? = null
+        dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.logs_clear_confirm_title)
+            .setMessage(message)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.logs_clear_older) { _, _ -> clearLogs(days) }
+            .setOnDismissListener { if (clearDialog === dialog) clearDialog = null }
+            .show()
+        clearDialog = dialog
+    }
+
+    private fun clearLogs(days: Int) {
+        clearLogsBtn.isEnabled = false
+        io.execute {
+            logging.clearLogsOlderThan(days)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                clearLogsBtn.isEnabled = true
+                Toast.makeText(
+                    applicationContext,
+                    resources.getQuantityString(R.plurals.logs_cleared, days, days),
+                    Toast.LENGTH_LONG
+                ).show()
+                updateLogView()
+            }
         }
     }
 
@@ -214,7 +247,7 @@ class LogsActivity : AppCompatActivity() {
             if (!isFinishing && !isDestroyed) updateLogView()
         }
         reloadRunnable = r
-        main.postDelayed(r, 250)
+        main.postDelayed(r, RELOAD_DELAY_MS)
     }
 
     /** 1.7.0: filters on [io] (the whole log, every key press, used to run on the UI thread). */

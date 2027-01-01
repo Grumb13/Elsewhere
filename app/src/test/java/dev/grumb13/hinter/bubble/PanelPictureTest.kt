@@ -29,7 +29,9 @@ class PanelPictureTest {
     fun anySingleChannelAboveTheLevel_counts() {
         assertTrue(PanelPicture.hasPicture(intArrayOf(argb(0, 0, PanelPicture.MIN_LEVEL + 1))))
         assertTrue(PanelPicture.hasPicture(intArrayOf(argb(PanelPicture.MIN_LEVEL + 1, 0, 0))))
-        assertFalse(PanelPicture.hasPicture(intArrayOf(argb(PanelPicture.MIN_LEVEL, PanelPicture.MIN_LEVEL, PanelPicture.MIN_LEVEL))))
+        assertFalse(PanelPicture.hasPicture(
+            intArrayOf(argb(PanelPicture.MIN_LEVEL, PanelPicture.MIN_LEVEL, PanelPicture.MIN_LEVEL))
+        ))
     }
 
     @Test

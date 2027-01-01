@@ -2,6 +2,8 @@ package dev.grumb13.hinter.bubble
 
 import java.util.concurrent.ConcurrentHashMap
 
+private const val ANSWER_CHARS = 160
+
 /**
  * 1.7.0 "Mute hidden apps": apps in the bubble that you are not looking at make no
  * sound. Uses the app op PLAY_AUDIO (`cmd appops`, run as shell by the Shizuku
@@ -144,6 +146,6 @@ class HiddenAudioMuter(
                 t.contains("Unknown", ignoreCase = true)
         }
 
-        private fun oneLine(s: String?): String = s.orEmpty().trim().replace('\n', ' ').take(160)
+        private fun oneLine(s: String?): String = s.orEmpty().trim().replace('\n', ' ').take(ANSWER_CHARS)
     }
 }

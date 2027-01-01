@@ -1,5 +1,7 @@
 package dev.grumb13.hinter.bubble
 
+private const val TABLET_MIN_DP = 600
+
 /**
  * Size and density of one app's virtual display. The bubble gives every app a
  * display identical to the phone's own screen (same pixels, same density), so
@@ -52,7 +54,7 @@ data class DisplaySpec(val width: Int, val height: Int, val densityDpi: Int) {
             val landscape = when {
                 isLandscapeOrientation(screenOrientation) -> true
                 isPortraitOrientation(screenOrientation) -> false
-                smallestScreenWidthDp >= 600 || screenW > screenH -> screenW > screenH
+                smallestScreenWidthDp >= TABLET_MIN_DP || screenW > screenH -> screenW > screenH
                 else -> false
             }
             return forScreen(screenW, screenH, densityDpi, landscape)

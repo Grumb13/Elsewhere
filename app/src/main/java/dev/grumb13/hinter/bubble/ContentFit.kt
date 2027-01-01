@@ -21,17 +21,14 @@ object ContentFit {
 
     /**
      * Largest rectangle with the aspect ratio [contentW]:[contentH] that fits
-     * the area ([areaLeft], [areaTop], [areaW] x [areaH]), centred in it.
+     * [area], centred in it.
      */
-    fun fit(
-        areaLeft: Int,
-        areaTop: Int,
-        areaW: Int,
-        areaH: Int,
-        contentW: Int,
-        contentH: Int
-    ): ContentRect {
-        if (areaW <= 0 || areaH <= 0 || contentW <= 0 || contentH <= 0) {
+    fun fit(area: ContentRect, contentW: Int, contentH: Int): ContentRect {
+        val areaLeft = area.left
+        val areaTop = area.top
+        val areaW = area.width
+        val areaH = area.height
+        if (minOf(areaW, areaH, contentW, contentH) <= 0) {
             return ContentRect(areaLeft, areaTop, 0, 0)
         }
         // Compare aspect ratios by cross-multiplying in Long: no float drift.

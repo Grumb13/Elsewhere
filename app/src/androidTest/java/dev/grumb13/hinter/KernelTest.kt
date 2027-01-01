@@ -3,7 +3,10 @@ package dev.grumb13.hinter
 import android.os.Debug
 import android.util.Log
 import dev.grumb13.hinter.bubble.FrameStats
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Test-only JNI. Never used to throttle a real game or to read a hidden image. */
@@ -71,8 +74,15 @@ class KernelTest {
             var t = 1_000_000_000L
             // Mixed gaps, unknown, backward and foreign producer clocks, and backward arrivals.
             val a = LongArray(2 * random.nextInt(1, 400)) { i ->
-                if (i % 2 == 0) { t += random.nextLong(-3_000_000L, if (random.nextInt(9) == 0) 2_000_000_000L else 40_000_000L); t }
-                else when (random.nextInt(8)) { 0 -> 0L; 1 -> t + random.nextLong(1L shl 40); else -> t - random.nextLong(90_000_000L) }
+                if (i % 2 == 0) {
+                    t += random.nextLong(-3_000_000L, if (random.nextInt(9) == 0) 2_000_000_000L else 40_000_000L)
+                    t
+                }
+                else when (random.nextInt(8)) { 0 ->
+                    0L
+                    1 -> t + random.nextLong(1L shl 40)
+                    else -> t - random.nextLong(90_000_000L)
+                }
             }
             assertArrayEquals(reference(a).snapshot(), stats(a))
         }

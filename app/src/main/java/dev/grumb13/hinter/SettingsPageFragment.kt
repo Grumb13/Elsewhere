@@ -29,6 +29,47 @@ import dev.grumb13.hinter.bubble.LookSettings
 import dev.grumb13.hinter.services.ExtendService
 import kotlin.math.roundToInt
 
+private const val TOOLBAR_PAD_START_DP = 22
+private const val TOOLBAR_PAD_TOP_DP = 24
+private const val PAGE_PAD_H_DP = 18
+private const val TOOLBAR_PAD_BOTTOM_DP = 16
+private const val TOOLBAR_MIN_HEIGHT_DP = 64
+private const val TOOLBAR_TITLE_GAP_DP = 12
+private const val RESET_BUTTON_HEIGHT_DP = 48
+private const val PAGE_PAD_TOP_DP = 4
+private const val PAGE_PAD_BOTTOM_DP = 32
+private const val SECTION_TITLE_SP = 12f
+private const val SECTION_TITLE_LETTER_SPACING = 0.08f
+private const val ROW_PAD_H_DP = 16
+private const val SECTION_TITLE_PAD_TOP_DP = 18
+private const val SECTION_TITLE_PAD_BOTTOM_DP = 8
+private const val DIVIDER_INSET_DP = 16
+private const val ROW_PAD_V_DP = 10
+private const val PICK_ROW_PAD_END_DP = 12
+private const val PICK_ROW_MIN_HEIGHT_DP = 68
+private const val PICK_BUTTON_MIN_WIDTH_DP = 72
+private const val PICK_BUTTON_MIN_HEIGHT_DP = 52
+private const val PICK_BUTTON_GAP_DP = 8
+private const val FIT_BUTTON_PAD_DP = 12
+private const val COMPACT_PAD_V_DP = 8
+private const val BUTTON_GROUP_GAP_DP = 8
+private const val CHOICE_BUTTON_PAD_H_DP = 4
+private const val CHOICE_BUTTON_INSET_DP = 6
+private const val SWITCH_ROW_COMPACT_HEIGHT_DP = 56
+private const val SWITCH_ROW_HEIGHT_DP = 68
+private const val SWITCH_ROW_CONTROL_GAP_DP = 12
+private const val GROUP_MARGIN_H_DP = 16
+private const val NOTE_TEXT_SP = 13f
+private const val NOTE_LINE_SPACING_DP = 3
+private const val NOTE_PAD_V_DP = 8
+private const val SLIDER_PAD_TOP_DP = 12
+private const val SLIDER_VALUE_SP = 14f
+private const val SLIDER_HEIGHT_DP = 48
+private const val TEXT_COLUMN_TITLE_SP = 16f
+private const val TEXT_COLUMN_SUMMARY_SP = 13f
+private const val RGB_MASK = 0x00FFFFFF
+private const val FAINT_OUTLINE_TINT = 0x1F000000
+
 /**
  * One page of settings, built in code: a title (with Reset where the page has one), then
  * sections of rows. Appearance, Performance, Behavior and Settings are such pages, so a
@@ -85,8 +126,8 @@ abstract class SettingsPageFragment : Fragment() {
             // Baseline alignment pushed the Reset button a few px below the title, past
             // the row's padded edge, which clips children: its outline lost its bottom.
             isBaselineAligned = false
-            setPadding(dp(22), dp(24), dp(18), dp(16))
-            minimumHeight = dp(64)
+            setPadding(dp(TOOLBAR_PAD_START_DP), dp(TOOLBAR_PAD_TOP_DP), dp(PAGE_PAD_H_DP), dp(TOOLBAR_PAD_BOTTOM_DP))
+            minimumHeight = dp(TOOLBAR_MIN_HEIGHT_DP)
         }
         val heading = TextView(context).apply {
             text = getString(titleRes)
@@ -94,14 +135,16 @@ abstract class SettingsPageFragment : Fragment() {
         }
         toolbar.addView(heading, LinearLayout.LayoutParams(
             0, LayoutParams.WRAP_CONTENT, 1f
-        ).apply { marginEnd = dp(12) })
+        ).apply { marginEnd = dp(TOOLBAR_TITLE_GAP_DP) })
         resetMessageRes?.let { message ->
-            val resetBtn = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            val resetBtn = MaterialButton(
+                context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+            ).apply {
                 text = getString(R.string.look_reset)
                 insetTop = 0
                 insetBottom = 0
-                minHeight = dp(48)
-                minimumHeight = dp(48)
+                minHeight = dp(RESET_BUTTON_HEIGHT_DP)
+                minimumHeight = dp(RESET_BUTTON_HEIGHT_DP)
                 setOnClickListener { confirmReset(message) }
             }
             resetButton = resetBtn
@@ -122,7 +165,7 @@ abstract class SettingsPageFragment : Fragment() {
         TabInsets.apply(scroll)
         val settingsContent = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(4), dp(18), dp(32))
+            setPadding(dp(PAGE_PAD_H_DP), dp(PAGE_PAD_TOP_DP), dp(PAGE_PAD_H_DP), dp(PAGE_PAD_BOTTOM_DP))
         }
         content = settingsContent
         val body = MaxWidthFrameLayout(context).apply {
@@ -220,12 +263,15 @@ abstract class SettingsPageFragment : Fragment() {
         if (title != null) {
             content?.addView(TextView(requireContext()).apply {
                 text = title
-                textSize = 12f
+                textSize = SECTION_TITLE_SP
                 isAllCaps = true
-                letterSpacing = 0.08f
+                letterSpacing = SECTION_TITLE_LETTER_SPACING
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(glow.base)
-                setPadding(dp(16), dp(18), dp(16), dp(8))
+                setPadding(
+                    dp(ROW_PAD_H_DP), dp(SECTION_TITLE_PAD_TOP_DP),
+                    dp(ROW_PAD_H_DP), dp(SECTION_TITLE_PAD_BOTTOM_DP)
+                )
                 ViewCompat.setAccessibilityHeading(this, true)
             })
         }
@@ -233,7 +279,7 @@ abstract class SettingsPageFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             dividerDrawable = glow.divider()
             showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
-            dividerPadding = dp(16)
+            dividerPadding = dp(DIVIDER_INSET_DP)
         }
         content?.addView(rows, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return rows
@@ -257,49 +303,74 @@ abstract class SettingsPageFragment : Fragment() {
         })
     }
 
+    /** A row's title and summary text. */
+    protected data class RowText(val title: String, val summary: String)
+
+    /** Labels to pick from, the selected index, and optional dialog text. */
+    protected data class Choices(
+        val labels: List<String>,
+        val selected: Int,
+        val listed: List<CharSequence> = labels
+    )
+
+    /** Button group labels with the switch state and the selected index. */
+    protected data class ChoiceSwitch(
+        val labels: List<String>,
+        val checked: Boolean,
+        val selected: Int,
+        val enabled: Boolean = true
+    )
+
+    /** A slider's range and starting value. */
+    protected data class SliderRange(val min: Int, val max: Int, val initial: Int)
+
     /** A row to pick one of a few values; [setSelected] moves it without calling [onPick]. */
     protected class PickRow(val row: View, val setSelected: (Int) -> Unit)
 
     protected fun pickRow(
         section: LinearLayout,
-        title: String,
-        summary: String,
-        labels: List<String>,
-        selected: Int,
-        listed: List<CharSequence> = labels,
+        rowText: RowText,
+        choices: Choices,
         onPick: (Int) -> Unit
     ): PickRow {
-        if (compact && fitsAsButtons(labels)) return buttonsRow(section, title, summary, labels, selected, onPick)
+        val labels = choices.labels
+        val selected = choices.selected
+        if (compact && fitsAsButtons(labels)) return buttonsRow(section, rowText, choices, onPick)
         val row = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(10), dp(12), dp(10))
-            minimumHeight = dp(68)
+            setPadding(dp(ROW_PAD_H_DP), dp(ROW_PAD_V_DP), dp(PICK_ROW_PAD_END_DP), dp(ROW_PAD_V_DP))
+            minimumHeight = dp(PICK_ROW_MIN_HEIGHT_DP)
         }
-        val copy = textColumn(title, summary)
+        val copy = textColumn(rowText.title, rowText.summary)
         row.addView(copy, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         var currentSelection = selected
         val button = MaterialButton(requireContext()).apply {
             text = labels.getOrElse(selected) { labels.firstOrNull().orEmpty() }
-            minWidth = dp(72)
-            minimumHeight = dp(52)
+            minWidth = dp(PICK_BUTTON_MIN_WIDTH_DP)
+            minimumHeight = dp(PICK_BUTTON_MIN_HEIGHT_DP)
             background = glow.button(context)
             backgroundTintList = null // After the background: Material puts its own tint on it.
             setTextColor(glow.base)
-            contentDescription = getString(R.string.look_choose_value, title, text)
+            contentDescription = getString(R.string.look_choose_value, rowText.title, text)
         }
         val show: (Int) -> Unit = { i ->
             currentSelection = i
             button.text = labels.getOrElse(i) { labels.firstOrNull().orEmpty() }
-            button.contentDescription = getString(R.string.look_choose_value, title, button.text)
+            button.contentDescription = getString(R.string.look_choose_value, rowText.title, button.text)
         }
         button.setOnClickListener {
-            showChoice(title, listed, currentSelection) { i ->
+            showChoice(rowText.title, choices.listed, currentSelection) { i ->
                 show(i)
                 onPick(i)
             }
         }
-        row.addView(button, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        row.addView(
+            button,
+            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(PICK_BUTTON_GAP_DP)
+            }
+        )
         section.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return PickRow(row, show)
     }
@@ -309,26 +380,31 @@ abstract class SettingsPageFragment : Fragment() {
         val paint = MaterialButton(requireContext()).paint
         val page = minOf(resources.configuration.screenWidthDp, MaxWidthFrameLayout.MAX_WIDTH_DP)
         // Page and row edges, then each button's own padding.
-        val room = dp(page - 2 * (18 + 16)) / labels.size - dp(12)
+        val room = dp(page - 2 * (PAGE_PAD_H_DP + ROW_PAD_H_DP)) / labels.size - dp(FIT_BUTTON_PAD_DP)
         return labels.all { paint.measureText(it) <= room }
     }
 
     private fun buttonsRow(
         section: LinearLayout,
-        title: String,
-        summary: String,
-        labels: List<String>,
-        selected: Int,
+        rowText: RowText,
+        choices: Choices,
         onPick: (Int) -> Unit
     ): PickRow {
+        val labels = choices.labels
+        val selected = choices.selected
         val box = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(dp(ROW_PAD_H_DP), dp(COMPACT_PAD_V_DP), dp(ROW_PAD_H_DP), dp(COMPACT_PAD_V_DP))
         }
-        box.addView(textColumn(title, summary))
+        box.addView(textColumn(rowText.title, rowText.summary))
         var byUser = true
-        val group = buttonGroup(title, labels, selected) { if (byUser) onPick(it) }
-        box.addView(group, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        val group = buttonGroup(rowText.title, labels, selected) { if (byUser) onPick(it) }
+        box.addView(
+            group,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(BUTTON_GROUP_GAP_DP)
+            }
+        )
         section.addView(box, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return PickRow(box) { i ->
             byUser = false
@@ -338,21 +414,25 @@ abstract class SettingsPageFragment : Fragment() {
     }
 
     /** [labels] as joined buttons, one of them chosen. */
-    private fun buttonGroup(title: String, labels: List<String>, selected: Int, onPick: (Int) -> Unit): MaterialButtonToggleGroup {
+    private fun buttonGroup(
+        title: String, labels: List<String>, selected: Int, onPick: (Int) -> Unit
+    ): MaterialButtonToggleGroup {
         val group = GlowChoice(requireContext(), glow).apply {
             isSingleSelection = true
             isSelectionRequired = true
         }
         val ids = labels.map { label ->
-            val button = MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            val button = MaterialButton(
+                requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+            ).apply {
                 id = View.generateViewId()
                 text = label
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 contentDescription = getString(R.string.look_current_value, title, label)
-                setPadding(dp(4), paddingTop, dp(4), paddingBottom)
-                insetTop = dp(6)
-                insetBottom = dp(6)
+                setPadding(dp(CHOICE_BUTTON_PAD_H_DP), paddingTop, dp(CHOICE_BUTTON_PAD_H_DP), paddingBottom)
+                insetTop = dp(CHOICE_BUTTON_INSET_DP)
+                insetBottom = dp(CHOICE_BUTTON_INSET_DP)
                 strokeWidth = 0
                 backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT) // The group draws the chosen one.
                 setTextColor(glow.marked(themeColor(android.R.attr.textColorSecondary)))
@@ -367,13 +447,10 @@ abstract class SettingsPageFragment : Fragment() {
 
     protected fun choice(
         section: LinearLayout,
-        title: String,
-        summary: String,
-        labels: List<String>,
-        selected: Int,
-        listed: List<CharSequence> = labels,
+        rowText: RowText,
+        choices: Choices,
         reduce: (Int) -> LookSettings
-    ): View = pickRow(section, title, summary, labels, selected, listed) { i ->
+    ): View = pickRow(section, rowText, choices) { i ->
         look = prefs.look
         update(reduce(i))
     }.row
@@ -393,8 +470,10 @@ abstract class SettingsPageFragment : Fragment() {
         activeDialog = dialog
     }
 
-    protected fun switch(section: LinearLayout, title: String, summary: String, checked: Boolean, reduce: (Boolean) -> LookSettings): View =
-        switchRow(section, title, summary, checked) { value ->
+    protected fun switch(
+        section: LinearLayout, title: String, summary: String, checked: Boolean, reduce: (Boolean) -> LookSettings
+    ): View =
+        switchRow(section, RowText(title, summary), checked) { value ->
             look = prefs.look
             update(reduce(value))
         }
@@ -402,8 +481,7 @@ abstract class SettingsPageFragment : Fragment() {
     /** A row with a switch; the whole row can be tapped. [onChange] gets what the user picked. */
     protected fun switchRow(
         section: LinearLayout,
-        title: String,
-        summary: String,
+        rowText: RowText,
         checked: Boolean,
         enabled: Boolean = true,
         onChange: (Boolean) -> Unit
@@ -411,19 +489,32 @@ abstract class SettingsPageFragment : Fragment() {
         val row = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(if (compact) 8 else 10), dp(16), dp(if (compact) 8 else 10))
-            minimumHeight = dp(if (compact) 56 else 68)
+            setPadding(
+                dp(ROW_PAD_H_DP),
+                dp(if (compact) COMPACT_PAD_V_DP else ROW_PAD_V_DP),
+                dp(ROW_PAD_H_DP),
+                dp(if (compact) COMPACT_PAD_V_DP else ROW_PAD_V_DP)
+            )
+            minimumHeight = dp(if (compact) SWITCH_ROW_COMPACT_HEIGHT_DP else SWITCH_ROW_HEIGHT_DP)
             background = selectableItemBackground()
         }
-        row.addView(textColumn(title, summary), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            textColumn(rowText.title, rowText.summary),
+            LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
         val control = MaterialSwitch(requireContext()).apply {
             glow.tint(this)
             isChecked = checked && enabled
             isEnabled = enabled
-            contentDescription = title
+            contentDescription = rowText.title
             setOnCheckedChangeListener { _, value -> onChange(value) }
         }
-        row.addView(control, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
+        row.addView(
+            control,
+            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(SWITCH_ROW_CONTROL_GAP_DP)
+            }
+        )
         row.setOnClickListener { if (control.isEnabled) control.isChecked = !control.isChecked }
         section.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return row
@@ -435,27 +526,29 @@ abstract class SettingsPageFragment : Fragment() {
      */
     protected fun switchWithChoices(
         section: LinearLayout,
-        title: String,
-        summary: String,
-        labels: List<String>,
-        checked: Boolean,
-        selected: Int,
-        enabled: Boolean = true,
+        rowText: RowText,
+        state: ChoiceSwitch,
         onSwitch: (Boolean) -> Unit,
         onPick: (Int) -> Unit
     ) {
-        val group = buttonGroup(title, labels, selected, onPick).apply {
+        val labels = state.labels
+        val checked = state.checked
+        val selected = state.selected
+        val enabled = state.enabled
+        val group = buttonGroup(rowText.title, labels, selected, onPick).apply {
             visibility = if (checked && enabled) View.VISIBLE else View.GONE
         }
         val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
         section.addView(row)
-        switchRow(row, title, summary, checked, enabled) { value ->
+        switchRow(row, rowText, checked, enabled) { value ->
             onSwitch(value)
             animateFold()
             group.visibility = if (value) View.VISIBLE else View.GONE
         }
         row.addView(group, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(8)
+            marginStart = dp(GROUP_MARGIN_H_DP)
+            marginEnd = dp(GROUP_MARGIN_H_DP)
+            bottomMargin = dp(BUTTON_GROUP_GAP_DP)
         })
     }
 
@@ -473,10 +566,10 @@ abstract class SettingsPageFragment : Fragment() {
     protected fun note(section: LinearLayout, value: String) {
         section.addView(TextView(requireContext()).apply {
             text = value
-            textSize = 13f
-            setLineSpacing(dp(3).toFloat(), 1f)
+            textSize = NOTE_TEXT_SP
+            setLineSpacing(dp(NOTE_LINE_SPACING_DP).toFloat(), 1f)
             setTextColor(themeColor(android.R.attr.textColorSecondary))
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(dp(ROW_PAD_H_DP), dp(NOTE_PAD_V_DP), dp(ROW_PAD_H_DP), dp(NOTE_PAD_V_DP))
         })
     }
 
@@ -486,33 +579,37 @@ abstract class SettingsPageFragment : Fragment() {
     /** [onChange] gets every value from the user; done = false while a drag is still going on. */
     protected fun sliderRow(
         section: LinearLayout,
-        title: String,
-        summary: String,
-        min: Int,
-        max: Int,
-        initial: Int,
+        rowText: RowText,
+        range: SliderRange,
         format: (Int) -> String,
         onChange: (value: Int, done: Boolean) -> Unit
     ): SliderRow {
+        val min = range.min
+        val max = range.max
+        val initial = range.initial
         val box = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
-            if (compact) setPadding(dp(16), dp(8), dp(16), 0) else setPadding(dp(16), dp(12), dp(16), dp(10))
+            if (compact) {
+                setPadding(dp(ROW_PAD_H_DP), dp(COMPACT_PAD_V_DP), dp(ROW_PAD_H_DP), 0)
+            } else {
+                setPadding(dp(ROW_PAD_H_DP), dp(SLIDER_PAD_TOP_DP), dp(ROW_PAD_H_DP), dp(ROW_PAD_V_DP))
+            }
         }
         val heading = LinearLayout(requireContext()).apply { gravity = Gravity.CENTER_VERTICAL }
-        val titleView = textColumn(title, summary)
+        val titleView = textColumn(rowText.title, rowText.summary)
         heading.addView(titleView, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         val valueView = TextView(requireContext()).apply {
             text = format(initial)
-            textSize = 14f
+            textSize = SLIDER_VALUE_SP
             setTextColor(themeColor(android.R.attr.textColorSecondary))
-            contentDescription = getString(R.string.look_current_value, title, text)
+            contentDescription = getString(R.string.look_current_value, rowText.title, text)
         }
         heading.addView(valueView)
         box.addView(heading)
         var trackingTouch = false
         val showValue: (Int) -> Unit = { n ->
             valueView.text = format(n)
-            valueView.contentDescription = getString(R.string.look_current_value, title, valueView.text)
+            valueView.contentDescription = getString(R.string.look_current_value, rowText.title, valueView.text)
         }
         val control = Slider(requireContext()).apply {
             glow.tint(this)
@@ -520,7 +617,7 @@ abstract class SettingsPageFragment : Fragment() {
             valueTo = max.toFloat()
             stepSize = 1f
             value = initial.coerceIn(min, max).toFloat()
-            contentDescription = title
+            contentDescription = rowText.title
             addOnChangeListener { _, v, fromUser ->
                 if (fromUser) {
                     val n = v.roundToInt()
@@ -538,7 +635,7 @@ abstract class SettingsPageFragment : Fragment() {
                 }
             })
         }
-        box.addView(control, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        box.addView(control, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(SLIDER_HEIGHT_DP)))
         section.addView(box, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return SliderRow { n ->
             if (!trackingTouch) {
@@ -550,15 +647,12 @@ abstract class SettingsPageFragment : Fragment() {
 
     protected fun slider(
         section: LinearLayout,
-        title: String,
-        summary: String,
-        min: Int,
-        max: Int,
-        initial: Int,
+        rowText: RowText,
+        range: SliderRange,
         format: (Int) -> String,
         reduce: (Int) -> LookSettings
     ) {
-        sliderRow(section, title, summary, min, max, initial, format) { n, done ->
+        sliderRow(section, rowText, range, format) { n, done ->
             look = prefs.look
             look = reduce(n)
             onLookShown()
@@ -573,13 +667,13 @@ abstract class SettingsPageFragment : Fragment() {
         orientation = LinearLayout.VERTICAL
         addView(TextView(requireContext()).apply {
             text = title
-            textSize = 16f
+            textSize = TEXT_COLUMN_TITLE_SP
             if (compact) typeface = Typeface.DEFAULT_BOLD
             setTextColor(themeColor(android.R.attr.textColorPrimary))
         })
         addView(TextView(requireContext()).apply {
             text = summary
-            textSize = 13f
+            textSize = TEXT_COLUMN_SUMMARY_SP
             setTextColor(themeColor(android.R.attr.textColorSecondary))
             setPadding(0, dp(2), 0, 0)
         })
@@ -598,7 +692,7 @@ abstract class SettingsPageFragment : Fragment() {
 
     /** A weak outline taken from the phone theme, so cards read in light and dark alike. */
     protected fun faintOutline(): Int =
-        (themeColor(android.R.attr.textColorPrimary) and 0x00FFFFFF) or 0x1F000000
+        (themeColor(android.R.attr.textColorPrimary) and RGB_MASK) or FAINT_OUTLINE_TINT
 
     protected fun dp(value: Int): Int = (value * requireContext().resources.displayMetrics.density).roundToInt()
 

@@ -1,5 +1,10 @@
 package dev.grumb13.hinter.bubble
 
+private const val FPS_60 = 60
+private const val FPS_45 = 45
+private const val FPS_30 = 30
+private const val FPS_15 = 15
+
 /**
  * The frame-rate limit Hinter asks Android's Game Mode for, per app.
  *
@@ -31,12 +36,12 @@ object FpsPolicy {
     const val APP_OFF = 0
 
     enum class Kind(val choices: IntArray, val default: Row) {
-        HIDDEN(intArrayOf(60, 45, 30, 15), Row(true, FIRST_ON)),
-        SCREEN_OFF(intArrayOf(60, 45, 30, 15), Row(true, FIRST_ON)),
-        HOT(intArrayOf(60, 45, 30), Row(false, FIRST_ON)),
+        HIDDEN(intArrayOf(FPS_60, FPS_45, FPS_30, FPS_15), Row(true, FIRST_ON)),
+        SCREEN_OFF(intArrayOf(FPS_60, FPS_45, FPS_30, FPS_15), Row(true, FIRST_ON)),
+        HOT(intArrayOf(FPS_60, FPS_45, FPS_30), Row(false, FIRST_ON)),
 
         /** 1.7.0, Marco 19/12: on from the start at 15. */
-        PLAYING(intArrayOf(30, 15), Row(true, 15))
+        PLAYING(intArrayOf(FPS_30, FPS_15), Row(true, FPS_15))
     }
 
     /** One Performance row: switched [on], and the [fps] it limits to when on. */
@@ -44,6 +49,14 @@ object FpsPolicy {
         /** The limit this row sets, or null for none. */
         val limit: Int? get() = if (on) fps else null
     }
+
+    /** The limits that may apply to one app, each null when that row sets none. */
+    data class Limits(
+        val hidden: Int?,
+        val screenOff: Int?,
+        val hot: Int? = null,
+        val playing: Int? = null
+    )
 
     /** [stored] when it is one of [choices], else [default] (a corrupt or old value). */
     fun sanitize(stored: Int, choices: IntArray, default: Int): Int = if (stored in choices) stored else default
@@ -73,39 +86,37 @@ object FpsPolicy {
     }
 
     /**
-     * The limit for one app, or null for none. The limits are what [appLimit] gives.
+     * The limit for one app, or null for none. The limits are what [appLimit] gives ([limits]).
      * [shown]: the app is in the open panel. [phoneOff]: the phone screen is off.
      * [awake]: the app has the moon. [thermalStatus]: PowerManager's current status (-1 = unknown).
-     * [playing]: the "While you play" limit when another game is shown in the panel, else null.
      */
     fun target(
         shown: Boolean,
-        hidden: Int?,
-        screenOff: Int?,
-        hot: Int?,
+        limits: Limits,
         phoneOff: Boolean,
         awake: Boolean,
-        thermalStatus: Int,
-        playing: Int? = null
+        thermalStatus: Int
     ): Int? {
         var limit: Int? = null
         fun lower(x: Int?) {
             if (x != null) limit = limit?.let { minOf(it, x) } ?: x
         }
         if (shown) {
-            if (thermalStatus >= HOT_FROM_STATUS) lower(hot)
+            if (thermalStatus >= HOT_FROM_STATUS) lower(limits.hot)
         } else {
-            lower(hidden)
-            if (phoneOff && awake) lower(screenOff)
-            lower(playing)
+            lower(limits.hidden)
+            if (phoneOff && awake) lower(limits.screenOff)
+            lower(limits.playing)
         }
         return limit
     }
 
     /** Which row set [target]'s answer, for the log. */
-    fun reason(shown: Boolean, phoneOff: Boolean, awake: Boolean, hidden: Int?, screenOff: Int?, playing: Int? = null): String {
+    fun reason(shown: Boolean, phoneOff: Boolean, awake: Boolean, limits: Limits): String {
         if (shown) return "the phone is hot"
-        val off = if (phoneOff && awake) screenOff else null
+        val hidden = limits.hidden
+        val off = if (phoneOff && awake) limits.screenOff else null
+        val playing = limits.playing
         return when {
             off != null && (hidden == null || off < hidden) && (playing == null || off <= playing) -> "screen off"
             playing != null && (hidden == null || playing < hidden) -> "another game is in the panel"
@@ -114,7 +125,8 @@ object FpsPolicy {
     }
 
     /** True when the screen-off limit makes [target] lower for a moon app than the hidden one. */
-    fun screenOffLowers(hidden: Int?, screenOff: Int?): Boolean = screenOff != null && (hidden == null || screenOff < hidden)
+    fun screenOffLowers(hidden: Int?, screenOff: Int?): Boolean =
+        screenOff != null && (hidden == null || screenOff < hidden)
 
     /** "30 fps" or "off", for the log. */
     fun describe(limit: Int?): String = if (limit == null) "off" else "$limit fps"

@@ -32,8 +32,8 @@ internal object RustReader {
             }
         } catch (e: LinkageError) {
             Log.w("NativeLab", "JNI unavailable; using Kotlin", e)
-        } catch (e: RuntimeException) {
-            Log.w("NativeLab", "NDK setup failed; using Kotlin", e)
+        } catch (expected: RuntimeException) {
+            Log.w("NativeLab", "NDK setup failed; using Kotlin", expected)
         }
         return null
     }

@@ -8,6 +8,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -15,6 +16,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+
+private const val HOURS_PER_DAY = 24L
+private const val MINUTES_PER_HOUR = 60L
+private const val SECONDS_PER_MINUTE = 60L
+private const val MS_PER_SECOND = 1000L
+private const val ESCAPE_ROOM = 8
 
 class Logging(val ctx: Context) {
     private val appCtx = ctx.applicationContext
@@ -108,7 +115,8 @@ class Logging(val ctx: Context) {
          * 32-bit form `days * 24 * 60 * 60 * 1000` wrapped to a negative number at 25
          * days, and every log then counted as older than the cutoff.
          */
-        fun cutoffFor(nowMillis: Long, days: Int): Long = nowMillis - days * 24L * 60L * 60L * 1000L
+        fun cutoffFor(nowMillis: Long, days: Int): Long =
+            nowMillis - days * HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND
 
         internal val logDateFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
             SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
@@ -268,23 +276,7 @@ internal class LogFileStore(
             if (!file.exists()) continue
             try {
                 BufferedReader(InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)).use { reader ->
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        val raw = line ?: continue
-                        val tab = raw.indexOf('\t')
-                        if (tab <= 0) continue
-                        val key = raw.substring(0, tab)
-                        val sep = key.indexOf('|')
-                        if (sep <= 0) continue
-                        val tsStr = key.substring(0, sep)
-                        val ts = try {
-                            fmt.parse(tsStr)?.time
-                        } catch (_: Exception) {
-                            null
-                        } ?: continue
-                        val value = unescape(raw.substring(tab + 1))
-                        out.add(Record(key, ts, value))
-                    }
+                    reader.lineSequence().mapNotNull { recordOf(it, fmt) }.toCollection(out)
                 }
             } catch (_: Throwable) {
             }
@@ -292,11 +284,27 @@ internal class LogFileStore(
         return out
     }
 
+    /** "<time>|<level>\t<text>"; null for a line that is not a record. */
+    private fun recordOf(raw: String, fmt: SimpleDateFormat): Record? {
+        val tab = raw.indexOf('\t')
+        if (tab <= 0) return null
+        val key = raw.substring(0, tab)
+        val sep = key.indexOf('|')
+        val time = if (sep > 0) timeOf(key.substring(0, sep), fmt) else null
+        return time?.let { Record(key, it, unescape(raw.substring(tab + 1))) }
+    }
+
+    private fun timeOf(text: String, fmt: SimpleDateFormat): Long? = try {
+        fmt.parse(text)?.time
+    } catch (_: ParseException) {
+        null
+    }
+
     companion object {
         const val DEFAULT_MAX_FILE_BYTES = 256L * 1024L
 
         internal fun escape(s: String): String {
-            val sb = StringBuilder(s.length + 8)
+            val sb = StringBuilder(s.length + ESCAPE_ROOM)
             for (ch in s) {
                 when (ch) {
                     '\\' -> sb.append("\\\\")
@@ -309,21 +317,22 @@ internal class LogFileStore(
             return sb.toString()
         }
 
+        /** What backslash + [code] stands for; null when it is not one of ours. */
+        private fun plainOf(code: Char): Char? = when (code) {
+            '\\' -> '\\'
+            'n' -> '\n'
+            'r' -> '\r'
+            't' -> '\t'
+            else -> null
+        }
+
         internal fun unescape(s: String): String {
             val sb = StringBuilder(s.length)
             var i = 0
             while (i < s.length) {
-                val ch = s[i]
-                if (ch == '\\' && i + 1 < s.length) {
-                    when (s[i + 1]) {
-                        '\\' -> { sb.append('\\'); i += 2; continue }
-                        'n' -> { sb.append('\n'); i += 2; continue }
-                        'r' -> { sb.append('\r'); i += 2; continue }
-                        't' -> { sb.append('\t'); i += 2; continue }
-                    }
-                }
-                sb.append(ch)
-                i++
+                val plain = if (s[i] == '\\' && i + 1 < s.length) plainOf(s[i + 1]) else null
+                sb.append(plain ?: s[i])
+                i += if (plain == null) 1 else 2
             }
             return sb.toString()
         }

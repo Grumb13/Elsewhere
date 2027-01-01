@@ -14,10 +14,10 @@ class ExitTextTest {
 
     @Test
     fun crashTraceIsCapped() {
-        fun deep(n: Int): Nothing = if (n == 0) throw RuntimeException("deep") else deep(n - 1)
+        fun deep(n: Int): Nothing = if (n == 0) error("deep") else deep(n - 1)
         val e = try {
             deep(200)
-        } catch (x: RuntimeException) {
+        } catch (x: IllegalStateException) {
             x
         }
         assertTrue(ExitText.crash("t", e).lines().size <= 40)
@@ -27,7 +27,7 @@ class ExitTextTest {
     fun exitLineForAJavaCrash() {
         assertEquals(
             "the app stopped at 2026-12-12 15:08:22.100: CRASH (Java) - crash; it was a foreground service, 180 MB",
-            ExitText.exit("2026-12-12 15:08:22.100", 4, 0, 125, "crash", 180)
+            ExitText.exit("2026-12-12 15:08:22.100", ExitText.ExitDetails(4, 0, 125, "crash", 180))
         )
     }
 
@@ -35,7 +35,7 @@ class ExitTextTest {
     fun exitLineForAKillWithSignalAndNoDescription() {
         assertEquals(
             "the app stopped at t: killed by a signal (signal 9); it was cached",
-            ExitText.exit("t", 2, 9, 400, null, 0)
+            ExitText.exit("t", ExitText.ExitDetails(2, 9, 400, null, 0))
         )
     }
 

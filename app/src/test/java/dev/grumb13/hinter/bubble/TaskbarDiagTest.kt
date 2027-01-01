@@ -40,13 +40,19 @@ class TaskbarDiagTest {
 
     /** The same display with the bar forced on: the shape a stuck Taskbar would have. */
     private val shownSection = hiddenSection
-        .replace("type=navigationBars frame=[0,3036][1440,3120] visible=false", "type=navigationBars frame=[0,3036][1440,3120] visible=true")
+        .replace(
+            "type=navigationBars frame=[0,3036][1440,3120] visible=false",
+            "type=navigationBars frame=[0,3036][1440,3120] visible=true"
+        )
         .replace("nav: WINDOW_STATE_HIDDEN", "nav: WINDOW_STATE_SHOWING")
         .replace(
             "        mControlTarget=Window{4f3d713 u0 dev.test.immgame/dev.test.immgame.MainActivity}",
             "        mControlTarget=com.android.server.wm.InsetsPolicy\$ControlTarget@5e1f2a"
         )
-        .replace("    mLastBehavior=SHOW_TRANSIENT_BARS_BY_SWIPE", "    mLastBehavior=SHOW_TRANSIENT_BARS_BY_SWIPE\n    mShowingPermanentInsetsTypes=navigationBars")
+        .replace(
+            "    mLastBehavior=SHOW_TRANSIENT_BARS_BY_SWIPE",
+            "    mLastBehavior=SHOW_TRANSIENT_BARS_BY_SWIPE\n    mShowingPermanentInsetsTypes=navigationBars"
+        )
         .replace("mImeShowing=false", "mImeShowing=true")
 
     private val otherDisplay = """
@@ -93,7 +99,8 @@ class TaskbarDiagTest {
         assertEquals(
             "nav SHOWING (source visible=true), controlled by InsetsPolicy\$ControlTarget, " +
                 "focus dev.test.immgame/.MainActivity, top full-screen dev.test.immgame/.MainActivity, " +
-                "behavior SHOW_TRANSIENT_BARS_BY_SWIPE, keyboard shown, forced: mShowingPermanentInsetsTypes=navigationBars",
+                "behavior SHOW_TRANSIENT_BARS_BY_SWIPE, keyboard shown, forced: " +
+                    "mShowingPermanentInsetsTypes=navigationBars",
             TaskbarDiag.describe(s)
         )
     }
@@ -103,7 +110,8 @@ class TaskbarDiagTest {
         val s = TaskbarDiag.parse("  Display: mDisplayId=4\n")
         assertNull(s.shown)
         assertEquals(
-            "nav ? (source visible=?), controlled by ?, focus ?, top full-screen ?, behavior ?, keyboard ?, forced: none",
+            "nav ? (source visible=?), controlled by ?, focus ?, top full-screen ?, behavior ?, keyboard ?, forced: " +
+                "none",
             TaskbarDiag.describe(s)
         )
     }
@@ -126,7 +134,9 @@ class TaskbarDiagTest {
             TaskbarDiag.shortName("Window{1 u0 com.habby.souls/com.unity3d.player.UnityPlayerActivity}"))
         assertEquals("none", TaskbarDiag.shortName("null"))
         assertEquals("RemoteInsetsControlTarget",
-            TaskbarDiag.shortName("RemoteInsetsControlTarget{14b7ac8 displayId=11 requestedVisibleTypes=503 animatingTypes=0}"))
+            TaskbarDiag.shortName(
+                "RemoteInsetsControlTarget{14b7ac8 displayId=11 requestedVisibleTypes=503 animatingTypes=0}"
+            ))
     }
 
     @Test

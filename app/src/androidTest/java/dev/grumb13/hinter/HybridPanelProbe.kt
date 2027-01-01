@@ -66,7 +66,8 @@ class HybridPanelProbe {
                     st.setDefaultBufferSize(BW, BH)
                     made = Surface(st)
                 }
-                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = st.setDefaultBufferSize(BW, BH)
+                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) =
+                    st.setDefaultBufferSize(BW, BH)
                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture) = true
                 override fun onSurfaceTextureUpdated(st: SurfaceTexture) { frames.incrementAndGet() }
             }
@@ -93,7 +94,9 @@ class HybridPanelProbe {
                 val b = still
                 // Clearing is cut by the card's own rounded clip, so the edge is the card's.
                 if (direct && attached) canvas.drawColor(0, BlendMode.CLEAR)
-                else if (b != null) canvas.drawBitmap(b, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+                else if (b != null) {
+                    canvas.drawBitmap(b, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+                }
             }
         }
 
@@ -161,7 +164,9 @@ class HybridPanelProbe {
                 val content = FrameLayout(ctx).apply { setBackgroundColor(Color.BLACK) }
                 content.addView(panel.view, FrameLayout.LayoutParams(fill, fill))
                 card.addView(content, FrameLayout.LayoutParams(fill, fill))
-                root.addView(View(ctx).apply { setBackgroundColor(0xB3000000.toInt()) }, FrameLayout.LayoutParams(fill, fill))
+                root.addView(
+                    View(ctx).apply { setBackgroundColor(0xB3000000.toInt()) }, FrameLayout.LayoutParams(fill, fill)
+                )
                 root.addView(card, FrameLayout.LayoutParams(W, H, Gravity.CENTER))
                 error = OverlayWindows.add(wm, under, OverlayWindows.params(size.x, size.y, false))
                     ?: OverlayWindows.add(wm, root, OverlayWindows.params(size.x, size.y, false))
@@ -218,7 +223,11 @@ class HybridPanelProbe {
 
     @Test fun looksTheSameAndSwitchesUnseen() {
         lateinit var reference: Bitmap
-        onScreen(TexturePanel()) { draw(checkNotNull(it.surface())); SystemClock.sleep(500); reference = shot("hybrid-reference") }
+        onScreen(TexturePanel()) {
+            draw(checkNotNull(it.surface()))
+            SystemClock.sleep(500)
+            reference = shot("hybrid-reference")
+        }
         onScreen(HybridPanel()) { p ->
             draw(p.surface())
             SystemClock.sleep(500)
@@ -253,7 +262,8 @@ class HybridPanelProbe {
             onScreen(panel) { p ->
                 val vd = checkNotNull(app.getSystemService(DisplayManager::class.java).createVirtualDisplay(
                     "ElsewhereLab", BW, BH, 560, checkNotNull(p.surface()),
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 ))
                 var show: Presentation? = null
                 try {
@@ -262,7 +272,10 @@ class HybridPanelProbe {
                             window?.setType(WindowManager.LayoutParams.TYPE_PRIVATE_PRESENTATION)
                             setContentView(object : View(context) {
                                 private var n = 0
-                                override fun onDraw(c: Canvas) { c.drawColor(if (n++ % 2 == 0) Color.BLUE else Color.RED); postInvalidateOnAnimation() }
+                                override fun onDraw(c: Canvas) {
+                                    c.drawColor(if (n++ % 2 == 0) Color.BLUE else Color.RED)
+                                    postInvalidateOnAnimation()
+                                }
                             })
                             show()
                         }
@@ -274,8 +287,13 @@ class HybridPanelProbe {
                     val cpu = Process.getElapsedCpuTime() - c0
                     val frames = p.frames.get() - f0
                     sums[kind] = sums.getValue(kind) + cpu
-                    Log.i(TAG, "$kind: cpu=$cpu ms frames=$frames perFrame=${cpu / maxOf(1, frames)} ms errors=${(p as? HybridPanel)?.errors?.get() ?: 0}")
-                    assertTrue("$kind stalled at $frames frames", frames > 20) // software GPU: about 15 fps at this size
+                    Log.i(
+                        TAG,
+                        "$kind: cpu=$cpu ms frames=$frames perFrame=${cpu / maxOf(1, frames)} ms " +
+                            "errors=${(p as? HybridPanel)?.errors?.get() ?: 0}"
+                    )
+                    // software GPU: about 15 fps at this size
+                    assertTrue("$kind stalled at $frames frames", frames > 20)
                 } finally {
                     inst.runOnMainSync { show?.dismiss() }
                     vd.release()

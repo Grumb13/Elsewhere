@@ -45,9 +45,9 @@ class SessionRegistry<T>(private val keyOf: (T) -> String) {
         val from = items.indexOfFirst { keyOf(it) == key }
         if (from < 0) return false
         val to = index.coerceIn(0, items.size - 1)
-        if (to == from) return false
-        items.add(to, items.removeAt(from))
-        return true
+        val changed = to != from
+        if (changed) items.add(to, items.removeAt(from))
+        return changed
     }
 
     /** Records that [key] is now shown. Does NOT reorder the row. */

@@ -7,6 +7,8 @@ import android.os.Looper
 import dev.grumb13.hinter.Prefs
 import dev.grumb13.hinter.Utils
 
+private const val STOP_WAIT_MS = 1500L
+
 /**
  * Turning the whole app on and off, shared by the main screen's switch and
  * the Quick Settings tile so both do exactly the same thing.
@@ -74,12 +76,12 @@ object BubbleSwitch {
             // notifying callers, with a bounded fallback if the service was already gone.
             val fb = Runnable { finishStop() }
             stopFallback = fb
-            main.postDelayed(fb, 1500L)
+            main.postDelayed(fb, STOP_WAIT_MS)
         }
         pendingStop = task
         // Let the displays be released (and frame-rate limits removed) before
         // the service and its Shizuku process stop.
-        main.postDelayed(task, if (n > 0) 1500L else 0L)
+        main.postDelayed(task, if (n > 0) STOP_WAIT_MS else 0L)
     }
 
     /** Called by [ExtendService.onDestroy] once the service instance is cleared. */

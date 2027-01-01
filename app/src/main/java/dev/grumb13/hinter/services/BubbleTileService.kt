@@ -16,6 +16,8 @@ import dev.grumb13.hinter.Prefs
 import dev.grumb13.hinter.R
 import dev.grumb13.hinter.lib.Logging
 
+private const val RENDER_DELAY_MS = 1500L
+
 /**
  * Quick Settings tile that starts and stops the whole app (the same as the
  * main screen's switch). Stopping closes every app in the bubble, so it asks
@@ -66,14 +68,17 @@ class BubbleTileService : TileService() {
         }
         try {
             BubbleSwitch.start(this)
-        } catch (e: Exception) {
-            Logging(applicationContext).i("Starting from the tile was refused (${e.javaClass.simpleName}: ${e.message}) - opening the app", "Tile")
+        } catch (expected: Exception) {
+            Logging(applicationContext).i(
+                "Starting from the tile was refused (${expected.javaClass.simpleName}: ${expected.message}) - " +
+                    "opening the app", "Tile"
+            )
             Prefs(applicationContext).bubbleEnabled = true
             openApp(autostart = true)
             return
         }
         render(R.string.tile_starting)
-        main.postDelayed({ render() }, 1500)
+        main.postDelayed({ render() }, RENDER_DELAY_MS)
     }
 
     private fun askAndStop() {
@@ -90,8 +95,10 @@ class BubbleTileService : TileService() {
             .create()
         try {
             showDialog(dialog)
-        } catch (e: Exception) {
-            Logging(applicationContext).i("The tile could not ask before turning off (${e.javaClass.simpleName}) - opening the app", "Tile")
+        } catch (expected: Exception) {
+            Logging(applicationContext).i(
+                "The tile could not ask before turning off (${expected.javaClass.simpleName}) - opening the app", "Tile"
+            )
             openApp(autostart = false)
         }
     }
@@ -113,15 +120,19 @@ class BubbleTileService : TileService() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startActivityAndCollapse(
-                    PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    PendingIntent.getActivity(
+                        this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                    )
                 )
             } else {
                 // Below Android 14 the PendingIntent overload does not exist.
                 @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
                 startActivityAndCollapse(intent)
             }
-        } catch (e: Exception) {
-            Logging(applicationContext).i("Opening the app from the tile failed: ${e.javaClass.simpleName}: ${e.message}", "Tile")
+        } catch (expected: Exception) {
+            Logging(applicationContext).i(
+                "Opening the app from the tile failed: ${expected.javaClass.simpleName}: ${expected.message}", "Tile"
+            )
         }
     }
 

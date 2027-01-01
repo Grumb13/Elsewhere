@@ -55,14 +55,16 @@ class StaleRootProcessCleanupTest {
         var alive = true
         val report = StaleRootProcessCleanup.terminatePids(
             stalePids = listOf(22773),
-            sendSignal = { pid, sig ->
-                signals += pid to sig
-                if (sig == 15) alive = false
-            },
-            termSignal = 15,
-            killSignal = 9,
-            isAlive = { alive },
-            sleep = {}
+            control = StaleRootProcessCleanup.TerminateControl(
+                sendSignal = { pid, sig ->
+                    signals += pid to sig
+                    if (sig == 15) alive = false
+                },
+                isAlive = { alive },
+                termSignal = 15,
+                killSignal = 9,
+                sleep = {}
+            )
         )
 
         assertEquals(listOf(22773 to 15), signals)
@@ -75,14 +77,16 @@ class StaleRootProcessCleanupTest {
         var alive = true
         val report = StaleRootProcessCleanup.terminatePids(
             stalePids = listOf(9999),
-            sendSignal = { pid, sig ->
-                signals += pid to sig
-                if (sig == 9) alive = false
-            },
-            termSignal = 15,
-            killSignal = 9,
-            isAlive = { alive },
-            sleep = {}
+            control = StaleRootProcessCleanup.TerminateControl(
+                sendSignal = { pid, sig ->
+                    signals += pid to sig
+                    if (sig == 9) alive = false
+                },
+                isAlive = { alive },
+                termSignal = 15,
+                killSignal = 9,
+                sleep = {}
+            )
         )
 
         assertEquals(listOf(9999 to 15, 9999 to 9), signals)
@@ -93,9 +97,18 @@ class StaleRootProcessCleanupTest {
     fun cleanupSiblings_scansFakeProcDirectoryAndSignalsOnlyOldSibling() {
         val fakeProc = Files.createTempDirectory("fake-proc").toFile()
         try {
-            File(fakeProc, "1001").apply { mkdir(); File(this, "cmdline").writeText("dev.grumb13.hinter:rootsvc\u0000") }
-            File(fakeProc, "1002").apply { mkdir(); File(this, "cmdline").writeText("dev.grumb13.hinter:rootsvc\u0000") }
-            File(fakeProc, "1003").apply { mkdir(); File(this, "cmdline").writeText("dev.grumb13.hinter.debug:rootsvc\u0000") }
+            File(fakeProc, "1001").apply {
+                mkdir()
+                File(this, "cmdline").writeText("dev.grumb13.hinter:rootsvc\u0000")
+            }
+            File(fakeProc, "1002").apply {
+                mkdir()
+                File(this, "cmdline").writeText("dev.grumb13.hinter:rootsvc\u0000")
+            }
+            File(fakeProc, "1003").apply {
+                mkdir()
+                File(this, "cmdline").writeText("dev.grumb13.hinter.debug:rootsvc\u0000")
+            }
             File(fakeProc, "self").mkdir()
 
             val killed = ArrayList<Int>()
@@ -103,11 +116,14 @@ class StaleRootProcessCleanupTest {
                 myPid = 1002,
                 myProcessName = "dev.grumb13.hinter:rootsvc",
                 procDir = fakeProc,
-                sendSignal = { pid, _ ->
-                    killed += pid
-                    File(fakeProc, pid.toString()).deleteRecursively()
-                },
-                sleep = {}
+                control = StaleRootProcessCleanup.TerminateControl(
+                    sendSignal = { pid, _ ->
+                        killed += pid
+                        File(fakeProc, pid.toString()).deleteRecursively()
+                    },
+                    isAlive = { pid -> File(fakeProc, pid.toString()).exists() },
+                    sleep = {}
+                )
             )
 
             assertEquals(listOf(1001), killed)

@@ -1,5 +1,7 @@
 package dev.grumb13.hinter.bubble
 
+private const val TASK_TEXT_GROUP = 3
+
 /**
  * Reads the order of the apps (root tasks) on one display from the text of
  * `dumpsys activity activities`, top first. Diagnosis for the front button:
@@ -41,9 +43,8 @@ object MainScreenOrder {
         val found = ArrayList<Pair<Int, Root>>()
         for (line in dump.lineSequence()) {
             displayLine.find(line)?.let { current = it.groupValues[1].toInt() }
-            if (current != displayId) continue
-            val m = taskLine.find(line) ?: continue
-            found += m.groupValues[1].length to describe(m.groupValues[2], m.groupValues[3])
+            val m = (if (current == displayId) taskLine.find(line) else null) ?: continue
+            found += m.groupValues[1].length to describe(m.groupValues[2], m.groupValues[TASK_TEXT_GROUP])
         }
         if (found.isEmpty()) return emptyList()
         val rootIndent = found.minOf { it.first }

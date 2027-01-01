@@ -15,6 +15,22 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import dev.grumb13.hinter.R
 
+private const val CIRCLE_SIZE_DP = 64
+private const val LABEL_TEXT_SP = 13f
+private const val MAGNET_SCALE = 1.25f
+private const val MAGNET_ANIM_MS = 120L
+private const val ICON_SIZE_DP = 28
+private const val CIRCLE_BOTTOM_MARGIN_DP = 84
+private const val LABEL_BOTTOM_MARGIN_DP = 56
+private const val CIRCLE_FILL_ALPHA = 0x33
+private const val SHORT_SCREEN_MAX_DP = 500
+private const val SHORT_LABEL_MARGIN_DP = 18
+private const val TALL_LABEL_MARGIN_DP = 42
+private const val LABEL_CIRCLE_GAP_DP = 28
+private const val CIRCLE_TOP_GAP_DP = 28
+private const val PREFERRED_HEIGHT_DP = 220
+private const val FADE_DURATION_MS = 150L
+
 /**
  * The drop target at the bottom centre while a bubble is dragged. Dropping an
  * app here minimizes it: it goes to the main screen in the background, like
@@ -29,7 +45,7 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
     private var turnOff = false
 
     private val fade = View(ctx).apply { setBackgroundResource(R.drawable.bg_bottom_fade) }
-    private val circleSize = ctx.dp(64)
+    private val circleSize = ctx.dp(CIRCLE_SIZE_DP)
     private val loc = IntArray(2)
     private val centre = PointF()
     private val circle = FrameLayout(ctx).apply { setBackgroundResource(R.drawable.bg_drop_target) }
@@ -37,7 +53,7 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
     private val label = TextView(ctx).apply {
         setTextColor(ContextCompat.getColor(ctx, R.color.on_scrim))
         typeface = Typeface.DEFAULT_BOLD
-        textSize = 13f
+        textSize = LABEL_TEXT_SP
         gravity = Gravity.CENTER
     }
 
@@ -45,8 +61,8 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
         set(value) {
             if (field == value) return
             field = value
-            val s = if (value) 1.25f else 1f
-            circle.animate().scaleX(s).scaleY(s).setDuration(look.anim.durationMillis(120L)).start()
+            val s = if (value) MAGNET_SCALE else 1f
+            circle.animate().scaleX(s).scaleY(s).setDuration(look.anim.durationMillis(MAGNET_ANIM_MS)).start()
             if (value) {
                 LookAndroid.tick(this, look)
             }
@@ -55,12 +71,14 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
     init {
         clipChildren = false
         addView(fade, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        circle.addView(iconView, LayoutParams(ctx.dp(28), ctx.dp(28), Gravity.CENTER))
+        circle.addView(iconView, LayoutParams(ctx.dp(ICON_SIZE_DP), ctx.dp(ICON_SIZE_DP), Gravity.CENTER))
         addView(circle, LayoutParams(circleSize, circleSize, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = ctx.dp(84)
+            bottomMargin = ctx.dp(CIRCLE_BOTTOM_MARGIN_DP)
         })
-        addView(label, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = ctx.dp(56)
+        addView(label, LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            bottomMargin = ctx.dp(LABEL_BOTTOM_MARGIN_DP)
         })
         alpha = 0f
         visibility = GONE
@@ -83,7 +101,7 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
         // the high-contrast on_scrim colour.
         circle.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(ColorUtils.setAlphaComponent(if (turnOff) palette.tile else palette.accent, 0x33))
+            setColor(ColorUtils.setAlphaComponent(if (turnOff) palette.tile else palette.accent, CIRCLE_FILL_ALPHA))
             setStroke(context.dp(2), ContextCompat.getColor(context, R.color.on_scrim))
         }
         label.setTextColor(ContextCompat.getColor(context, R.color.on_scrim))
@@ -96,9 +114,9 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
      */
     fun applyBottomInset(bottomInsetPx: Int, maxContainerHeightPx: Int): Int {
         val safeInset = bottomInsetPx.coerceAtLeast(0)
-        val shortScreen = maxContainerHeightPx < context.dp(500)
-        val labelMargin = safeInset + context.dp(if (shortScreen) 18 else 42)
-        val circleMargin = labelMargin + context.dp(28)
+        val shortScreen = maxContainerHeightPx < context.dp(SHORT_SCREEN_MAX_DP)
+        val labelMargin = safeInset + context.dp(if (shortScreen) SHORT_LABEL_MARGIN_DP else TALL_LABEL_MARGIN_DP)
+        val circleMargin = labelMargin + context.dp(LABEL_CIRCLE_GAP_DP)
         (label.layoutParams as LayoutParams).let { lp ->
             if (lp.bottomMargin != labelMargin) {
                 lp.bottomMargin = labelMargin
@@ -111,8 +129,8 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
                 circle.layoutParams = lp
             }
         }
-        val minNeeded = circleMargin + circleSize + context.dp(28)
-        val preferred = maxOf(context.dp(220) + safeInset, minNeeded)
+        val minNeeded = circleMargin + circleSize + context.dp(CIRCLE_TOP_GAP_DP)
+        val preferred = maxOf(context.dp(PREFERRED_HEIGHT_DP) + safeInset, minNeeded)
         return minOf(preferred, maxOf(minNeeded, maxContainerHeightPx / 2)).coerceAtMost(maxContainerHeightPx)
     }
 
@@ -130,13 +148,14 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
         // Cancel first: a running disappear() then never gets to hide it again.
         animate().cancel()
         visibility = VISIBLE
-        animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
+        animate().alpha(1f).setDuration(look.anim.durationMillis(FADE_DURATION_MS)).start()
     }
 
     fun disappear() {
         magnetized = false
         animate().cancel()
-        animate().alpha(0f).setDuration(look.anim.durationMillis(150L)).withEndAction { visibility = GONE }.start()
+        animate().alpha(0f).setDuration(look.anim.durationMillis(FADE_DURATION_MS))
+            .withEndAction { visibility = GONE }.start()
     }
 
     /** Cancels the fade and hides the target at once, leaving no animation running. */

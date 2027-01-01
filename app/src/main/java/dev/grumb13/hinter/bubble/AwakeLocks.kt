@@ -1,5 +1,8 @@
 package dev.grumb13.hinter.bubble
 
+private const val HELD_GROUP = 3
+private const val ANSWER_CHARS = 140
+
 /**
  * Lab 8, anti-sleep: a screen wake lock tied to ONE bubble display keeps that
  * display's power group awake when the phone screen times out.
@@ -31,7 +34,10 @@ object AwakeLocks {
 
     // "Display 34, wakelock type: SCREEN_BRIGHT_WAKE_LOCK: WakeLock{1a2b3c held=true, refCount=1}"
     // 1.7.0: any letter case and spacing (a maker's build may print it differently).
-    private val LINE = Regex("""display\s+(-?\d+)\s*,\s*wakelock\s+type\s*:\s*([A-Za-z_]+)\s*:.*\bheld\s*=\s*(true|false)""", RegexOption.IGNORE_CASE)
+    private val LINE = Regex(
+        """display\s+(-?\d+)\s*,\s*wakelock\s+type\s*:\s*([A-Za-z_]+)\s*:.*\bheld\s*=\s*(true|false)""",
+        RegexOption.IGNORE_CASE
+    )
 
     /** Stores [displays] together with the boot id so ids reused after a reboot are never mistaken for ours. */
     fun record(bootId: String, displays: Collection<Int>): String {
@@ -44,19 +50,26 @@ object AwakeLocks {
     fun parseRecord(raw: String?): Record? {
         if (raw.isNullOrBlank()) return null
         val sep = raw.indexOf('|')
-        if (sep <= 0) return null
-        val boot = raw.substring(0, sep).trim()
-        if (boot.isEmpty()) return null
-        val idsPart = raw.substring(sep + 1).trim()
+        val boot = if (sep > 0) raw.substring(0, sep).trim() else ""
+        val idsPart = if (sep > 0 && boot.isNotEmpty()) raw.substring(sep + 1).trim() else null
+        val ids = if (idsPart != null) parseIds(idsPart) else null
+        return if (ids == null) null else Record(boot, ids)
+    }
+
+    private fun parseIds(idsPart: String): HashSet<Int>? {
         val ids = HashSet<Int>()
+        var valid = true
         if (idsPart.isNotEmpty()) {
             for (part in idsPart.split(',')) {
-                val id = part.trim().toIntOrNull() ?: return null
-                if (id <= 0) return null
+                val id = part.trim().toIntOrNull()
+                if (id == null || id <= 0) {
+                    valid = false
+                    break
+                }
                 ids += id
             }
         }
-        return Record(boot, ids)
+        return if (valid) ids else null
     }
 
     /**
@@ -75,7 +88,10 @@ object AwakeLocks {
     /** Bubble displays (id > 0) whose [TYPE] lock is held, from the output of [LIST]. */
     fun held(listOutput: String?): List<Int> = listOutput.orEmpty().lineSequence()
         .mapNotNull { LINE.find(it) }
-        .filter { it.groupValues[2].equals(TYPE, ignoreCase = true) && it.groupValues[3].equals("true", ignoreCase = true) }
+        .filter {
+            it.groupValues[2].equals(TYPE, ignoreCase = true) &&
+                it.groupValues[HELD_GROUP].equals("true", ignoreCase = true)
+        }
         .map { it.groupValues[1].toInt() }
         .filter { it > 0 }
         .distinct()
@@ -111,6 +127,6 @@ object AwakeLocks {
     fun oneLine(out: String?): String = when {
         out == null -> "the command did not run"
         out.isBlank() -> "no answer"
-        else -> out.trim().replace(Regex("\\s+"), " ").take(140)
+        else -> out.trim().replace(Regex("\\s+"), " ").take(ANSWER_CHARS)
     }
 }

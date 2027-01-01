@@ -19,6 +19,24 @@ import android.widget.ImageView
 import android.widget.TextView
 import dev.grumb13.hinter.R
 
+private const val RING_STROKE_DP = 2.5f
+private const val LABEL_TEXT_SP = 10f
+private const val BADGE_PADDING_DP = 3
+private const val OUTLINE_STROKE_DP = 1.5f
+private const val DASH_ON_DP = 3f
+private const val DASH_OFF_DP = 3.4f
+private const val LABEL_GAP_DP = 4
+private const val BADGE_SIZE_DP = 15
+private const val LABEL_TEXT_LARGE_SP = 10.5f
+private const val AWAKE_GAP_DP = 3
+private const val MIN_VIEW_HEIGHT_DP = 48
+private const val RING_RADIUS_INSET_PX = 0.5f
+private const val ARC_START_DEG = 90f
+private const val ARC_FULL_SWEEP_DEG = 360f
+private const val SHOWN_RING_GAP_DP = 1.5f
+private const val DIAGONAL_OFFSET_FRACTION = 0.7071f
+private const val OWN_DOT_RADIUS_DP = 4f
+
 /**
  * Lab 8: one app in the sidebar - its icon inside a ring that shows how it
  * runs ([RingState]: green = full speed, yellow = 30 fps limit, grey dashed =
@@ -43,7 +61,7 @@ class SidebarAppView(
     var ringSize = ctx.dp(look.iconSize.ringDp)
         private set
     private var iconSize = ctx.dp(look.iconSize.iconDp)
-    private val stroke = ctx.dpF(2.5f)
+    private val stroke = ctx.dpF(RING_STROKE_DP)
 
     private val iconView = ImageView(ctx).apply {
         setBackgroundResource(R.drawable.bg_app_bubble)
@@ -57,7 +75,7 @@ class SidebarAppView(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val label = TextView(ctx).apply {
-        textSize = 10f
+        textSize = LABEL_TEXT_SP
         paint.isFakeBoldText = true
         gravity = Gravity.CENTER
         maxLines = 1
@@ -69,7 +87,7 @@ class SidebarAppView(
     private val badge = ImageView(ctx).apply {
         setImageResource(R.drawable.ic_moon)
         background = badgeBg
-        val p = ctx.dp(3)
+        val p = ctx.dp(BADGE_PADDING_DP)
         setPadding(p, p, p, p)
         visibility = View.GONE
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -86,9 +104,9 @@ class SidebarAppView(
     }
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = ctx.dpF(1.5f)
+        strokeWidth = ctx.dpF(OUTLINE_STROKE_DP)
     }
-    private val dash = DashPathEffect(floatArrayOf(ctx.dpF(3f), ctx.dpF(3.4f)), 0f)
+    private val dash = DashPathEffect(floatArrayOf(ctx.dpF(DASH_ON_DP), ctx.dpF(DASH_OFF_DP)), 0f)
     private val oval = RectF()
     private var state: RingState? = null
 
@@ -108,10 +126,12 @@ class SidebarAppView(
         clipChildren = false
         contentDescription = baseDescription
         addView(iconView, LayoutParams(iconSize, iconSize, Gravity.CENTER_HORIZONTAL or Gravity.TOP))
-        if (showLabel) addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-            bottomMargin = ctx.dp(4)
+        if (showLabel) addView(label, LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ).apply {
+            bottomMargin = ctx.dp(LABEL_GAP_DP)
         })
-        val b = ctx.dp(15)
+        val b = ctx.dp(BADGE_SIZE_DP)
         @SuppressLint("RtlHardcoded")
         addView(badge, LayoutParams(b, b, Gravity.TOP or Gravity.LEFT))
         applyLook(look, palette)
@@ -135,7 +155,7 @@ class SidebarAppView(
         }
         label.setTextColor(p.text)
         // 1.7.0 (U9): was 8.5/9.5 sp - too small to read on a phone.
-        label.textSize = if (s.iconSize == IconSize.S) 10f else 10.5f
+        label.textSize = if (s.iconSize == IconSize.S) LABEL_TEXT_SP else LABEL_TEXT_LARGE_SP
         badge.setColorFilter(p.ink)
         badgeBg.setColor(p.accent)
         badgeBg.setStroke(context.dp(2), p.bar)
@@ -151,13 +171,14 @@ class SidebarAppView(
     fun heightPx(): Int {
         if (!showLabel) return ringSize
         // Reserve a stable line even between FPS samples, not for unlabelled icons.
-        val awakeGap = if (state?.awake == true) context.dp(3) else 0
-        if (!look.showFps && !look.names && label.text.isEmpty()) {
-            return maxOf(context.dp(48), ringSize + awakeGap)
+        val awakeGap = if (state?.awake == true) context.dp(AWAKE_GAP_DP) else 0
+        return if (!look.showFps && !look.names && label.text.isEmpty()) {
+            maxOf(context.dp(MIN_VIEW_HEIGHT_DP), ringSize + awakeGap)
+        } else {
+            val fm = label.paint.fontMetricsInt
+            val labelH = maxOf(context.dp(LABEL_DP), fm.descent - fm.ascent + context.dp(2))
+            ringSize + labelH + context.dp(LABEL_GAP_DP) + awakeGap
         }
-        val fm = label.paint.fontMetricsInt
-        val labelH = maxOf(context.dp(LABEL_DP), fm.descent - fm.ascent + context.dp(2))
-        return ringSize + labelH + context.dp(4) + awakeGap
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -172,7 +193,9 @@ class SidebarAppView(
 
     /** Shows [s]; skips redundant text/a11y/draw work when the ring state is unchanged. */
     fun setRing(s: RingState?, force: Boolean = false) {
-        if (!force && s == state && label.text.isNotEmpty() == (LookRules.label(s, look, appName) != RingLabel.NONE)) return
+        if (!force && s == state && label.text.isNotEmpty() == (LookRules.label(s, look, appName) != RingLabel.NONE)) {
+            return
+        }
         state = s
         badge.visibility = if (s?.awake == true) View.VISIBLE else View.GONE
         label.text = when (LookRules.label(s, look, appName)) {
@@ -215,7 +238,7 @@ class SidebarAppView(
         val s = state
         val cx = width / 2f
         val cy = ringSize / 2f
-        val rad = ringSize / 2f - stroke / 2f - 0.5f
+        val rad = ringSize / 2f - stroke / 2f - RING_RADIUS_INSET_PX
         oval.set(cx - rad, cy - rad, cx + rad, cy + rad)
         if (s != null) {
             if (s.kind == RingKind.ASLEEP) {
@@ -226,20 +249,20 @@ class SidebarAppView(
                 arc.pathEffect = null
                 arc.color = palette.ring(s.kind)
                 canvas.drawOval(oval, track)
-                canvas.drawArc(oval, -90f, 360f * LookRules.fill(s, look), false, arc)
+                canvas.drawArc(oval, -ARC_START_DEG, ARC_FULL_SWEEP_DEG * LookRules.fill(s, look), false, arc)
             }
         } else {
             canvas.drawOval(oval, track)
         }
         super.dispatchDraw(canvas)
         if (s?.kind == RingKind.SHOWN) {
-            val ir = iconSize / 2f + context.dpF(1.5f)
+            val ir = iconSize / 2f + context.dpF(SHOWN_RING_GAP_DP)
             canvas.drawCircle(cx, cy, ir, outline)
         }
         if (ownChoices) {
             // On the ring at 45 degrees (top right), clear of the moon badge at the bottom.
-            val d = rad * 0.7071f
-            val r = context.dpF(4f)
+            val d = rad * DIAGONAL_OFFSET_FRACTION
+            val r = context.dpF(OWN_DOT_RADIUS_DP)
             canvas.drawCircle(cx + d, cy - d, r, ownDot)
             canvas.drawCircle(cx + d, cy - d, r, ownRim)
         }

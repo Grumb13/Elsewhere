@@ -25,11 +25,35 @@ import dev.grumb13.hinter.bubble.LookSettings
 import dev.grumb13.hinter.bubble.readable
 import dev.grumb13.hinter.bubble.withAlpha
 
+private const val NIGHT_EDGE_ALPHA = 0x3D
+private const val DAY_EDGE_ALPHA = 0x38
+private const val BUTTON_RIPPLE_ALPHA = 0x26
+private const val BUTTON_RADIUS_DP = 14f
+private const val BUTTON_FRAME_INSET_DP = 5f
+private const val SWITCH_TRACK_RADIUS_DP = 16f
+private const val SWITCH_THUMB_DISABLED_ALPHA = 0x61
+private const val SLIDER_INACTIVE_TRACK_ALPHA = 0x33
+private const val SLIDER_HALO_ALPHA = 0x40
+private const val ACCENT_CONTRAST_MIN = 4.5f
+private const val ACTIVE_RIM_STROKE_SCALE = 1.5f
+private const val SHADOW_RADIUS_SCALE = 7f
+private const val NIGHT_SHADOW_ALPHA = 0x73
+private const val DAY_SHADOW_ALPHA = 0x59
+private const val INNER_RIM_STROKE_SCALE = 3f
+private const val NIGHT_INNER_ALPHA = 0x21
+private const val DAY_INNER_ALPHA = 0x14
+private const val INNER_RIM_INSET_SCALE = 1.5f
+private const val SWITCH_TRACK_WIDTH_DP = 52
+private const val SWITCH_TRACK_HEIGHT_DP = 32
+private const val CHOICE_FRAME_RADIUS_DP = 14f
+private const val CHOICE_FRAME_INSET_X_DP = 3f
+private const val CHOICE_FRAME_INSET_Y_DP = 5f
+
 /** The phone sets the background; the selected theme supplies the accent. */
 data class Glow(val base: Int, val night: Boolean) {
     private val paper get() = if (night) Color.BLACK else Color.WHITE
     private val neutral get() = if (night) Color.WHITE else Color.BLACK
-    val edge get() = withAlpha(neutral, if (night) 0x3D else 0x38)
+    val edge get() = withAlpha(neutral, if (night) NIGHT_EDGE_ALPHA else DAY_EDGE_ALPHA)
     val line get() = withAlpha(neutral, 0x1F)
 
     fun page(): Drawable = paper.toDrawable()
@@ -47,30 +71,30 @@ data class Glow(val base: Int, val night: Boolean) {
         GlowFrame(this, px(ctx, radius), px(ctx, insetX), px(ctx, insetY), px(ctx, 1f), active)
 
     fun button(ctx: Context): Drawable = RippleDrawable(
-        ColorStateList.valueOf(withAlpha(base, 0x26)),
-        frame(ctx, 14f, 5f, 5f),
-        GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = px(ctx, 14f) }
+        ColorStateList.valueOf(withAlpha(base, BUTTON_RIPPLE_ALPHA)),
+        frame(ctx, BUTTON_RADIUS_DP, BUTTON_FRAME_INSET_DP, BUTTON_FRAME_INSET_DP),
+        GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = px(ctx, BUTTON_RADIUS_DP) }
     )
 
     fun tint(switch: MaterialSwitch) {
         val ctx = switch.context
         switch.trackTintList = null
         switch.trackDrawable = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_checked), frame(ctx, 16f, 0f, 0f))
-            addState(intArrayOf(), frame(ctx, 16f, 0f, 0f, active = false))
+            addState(intArrayOf(android.R.attr.state_checked), frame(ctx, SWITCH_TRACK_RADIUS_DP, 0f, 0f))
+            addState(intArrayOf(), frame(ctx, SWITCH_TRACK_RADIUS_DP, 0f, 0f, active = false))
         }
         val muted = ContextCompat.getColor(ctx, R.color.muted)
         switch.thumbTintList = ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(withAlpha(muted, 0x61), base, muted)
+            intArrayOf(withAlpha(muted, SWITCH_THUMB_DISABLED_ALPHA), base, muted)
         )
     }
 
     fun tint(slider: Slider) {
         slider.trackActiveTintList = ColorStateList.valueOf(base)
-        slider.trackInactiveTintList = ColorStateList.valueOf(withAlpha(base, 0x33))
+        slider.trackInactiveTintList = ColorStateList.valueOf(withAlpha(base, SLIDER_INACTIVE_TRACK_ALPHA))
         slider.thumbTintList = ColorStateList.valueOf(base)
-        slider.haloTintList = ColorStateList.valueOf(withAlpha(base, 0x40))
+        slider.haloTintList = ColorStateList.valueOf(withAlpha(base, SLIDER_HALO_ALPHA))
     }
 
     fun marked(other: Int) = ColorStateList(
@@ -82,7 +106,7 @@ data class Glow(val base: Int, val night: Boolean) {
             val night = LookAndroid.isNight(ctx)
             val paper = if (night) Color.BLACK else Color.WHITE
             val accent = LookAndroid.palette(ctx, look).accent
-            return Glow(readable(accent, listOf(paper), 4.5f), night)
+            return Glow(readable(accent, listOf(paper), ACCENT_CONTRAST_MIN), night)
         }
 
         private fun px(ctx: Context, dp: Float) = dp * ctx.resources.displayMetrics.density
@@ -97,14 +121,21 @@ private class GlowFrame(
     private val box = RectF()
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = if (active) 1.5f * line else line
+        strokeWidth = if (active) ACTIVE_RIM_STROKE_SCALE * line else line
         color = if (active) glow.base else glow.edge
-        if (active) setShadowLayer(7f * line, 0f, 0f, withAlpha(glow.base, if (glow.night) 0x73 else 0x59))
+        if (active) {
+            setShadowLayer(
+                SHADOW_RADIUS_SCALE * line,
+                0f,
+                0f,
+                withAlpha(glow.base, if (glow.night) NIGHT_SHADOW_ALPHA else DAY_SHADOW_ALPHA)
+            )
+        }
     }
     private val inner = if (active) Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3f * line
-        color = withAlpha(glow.base, if (glow.night) 0x21 else 0x14)
+        strokeWidth = INNER_RIM_STROKE_SCALE * line
+        color = withAlpha(glow.base, if (glow.night) NIGHT_INNER_ALPHA else DAY_INNER_ALPHA)
     } else null
 
     override fun onBoundsChange(bounds: Rect) {
@@ -115,16 +146,16 @@ private class GlowFrame(
     override fun draw(canvas: Canvas) {
         if (box.isEmpty) return
         inner?.let {
-            box.inset(line * 1.5f, line * 1.5f)
-            canvas.drawRoundRect(box, radius - line * 1.5f, radius - line * 1.5f, it)
-            box.inset(-line * 1.5f, -line * 1.5f)
+            box.inset(line * INNER_RIM_INSET_SCALE, line * INNER_RIM_INSET_SCALE)
+            canvas.drawRoundRect(box, radius - line * INNER_RIM_INSET_SCALE, radius - line * INNER_RIM_INSET_SCALE, it)
+            box.inset(-line * INNER_RIM_INSET_SCALE, -line * INNER_RIM_INSET_SCALE)
         }
         canvas.drawRoundRect(box, radius, radius, rim)
     }
 
     // Only the switch's track asks for a size of its own.
-    override fun getIntrinsicWidth() = if (insetX == 0f) (52 * line).toInt() else -1
-    override fun getIntrinsicHeight() = if (insetX == 0f) (32 * line).toInt() else -1
+    override fun getIntrinsicWidth() = if (insetX == 0f) (SWITCH_TRACK_WIDTH_DP * line).toInt() else -1
+    override fun getIntrinsicHeight() = if (insetX == 0f) (SWITCH_TRACK_HEIGHT_DP * line).toInt() else -1
     override fun setAlpha(alpha: Int) = Unit
     override fun setColorFilter(filter: ColorFilter?) = Unit
     @Deprecated("Deprecated in Java")
@@ -134,8 +165,9 @@ private class GlowFrame(
 /** Joined buttons with the shine under the chosen one (Material's own can only be one flat colour). */
 @SuppressLint("ViewConstructor") // Only made in code.
 class GlowChoice(context: Context, glow: Glow) : MaterialButtonToggleGroup(context) {
-    private val mark = glow.frame(context, 14f, 3f, 5f)
-    private val idle = glow.frame(context, 14f, 3f, 5f, active = false)
+    private val mark = glow.frame(context, CHOICE_FRAME_RADIUS_DP, CHOICE_FRAME_INSET_X_DP, CHOICE_FRAME_INSET_Y_DP)
+    private val idle =
+        glow.frame(context, CHOICE_FRAME_RADIUS_DP, CHOICE_FRAME_INSET_X_DP, CHOICE_FRAME_INSET_Y_DP, active = false)
 
     init {
         addOnButtonCheckedListener { _, _, _ -> invalidate() }

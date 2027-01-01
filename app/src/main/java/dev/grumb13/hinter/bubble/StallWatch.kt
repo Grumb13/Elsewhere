@@ -1,5 +1,12 @@
 package dev.grumb13.hinter.bubble
 
+private const val ERROR_CHARS = 80
+private const val COMMAND_COLUMN = 3
+private const val THREAD_LINE_CHARS = 140
+
+/** One measured look at an app's drawing: frames per second over the last window (fps null = not measured). */
+data class DrawSample(val fps: Double?, val windowMs: Long)
+
 /**
  * Lab 8d: notices a game that has almost stopped drawing while its display is
  * on - it hangs. Phone log 13/12 11:44: Souls drew about one frame a second
@@ -36,46 +43,49 @@ class StallWatch(
     }
 
     /**
-     * One look at [pkg]: [fps] frames per second over the last [windowMs]
+     * One look at [pkg]: [sample] holds frames per second over the last window
      * (null = not measured), [displayOn] = its display is ON, [drawsAlways] =
      * it normally draws all the time (Android counts it as a game), [now] in ms.
      */
-    fun look(pkg: String, fps: Double?, windowMs: Long, displayOn: Boolean, drawsAlways: Boolean, now: Long): Verdict {
+    fun look(pkg: String, sample: DrawSample, displayOn: Boolean, drawsAlways: Boolean, now: Long): Verdict {
+        val fps = sample.fps
+        val windowMs = sample.windowMs
         val t = tracks.getOrPut(pkg) { Track() }
         if (!displayOn) t.lowSince = -1L
-        if (fps == null || windowMs < minWindowMs || !displayOn || !drawsAlways) {
-            return if (t.stalled) Verdict.STALLED else Verdict.OK
-        }
+        val outsideWindow = fps == null || windowMs < minWindowMs
+        val ignored = outsideWindow || !displayOn || !drawsAlways
+        if (ignored) return if (t.stalled) Verdict.STALLED else Verdict.OK
+        val rate = fps!!
         return when {
-            fps >= healthyFps -> {
-                t.lowSince = -1L
-                if (t.stalled) {
-                    t.stalled = false
-                    Verdict.RECOVERED
-                } else {
-                    Verdict.OK
-                }
-            }
-
-            fps < lowFps -> {
-                if (t.lowSince < 0) t.lowSince = now
-                when {
-                    t.stalled -> Verdict.STALLED
-                    now - t.lowSince >= stallMs -> {
-                        t.stalled = true
-                        Verdict.STALLED_NOW
-                    }
-
-                    else -> Verdict.OK
-                }
-            }
-
-            else -> {
-                // Slow, but drawing: not a hang, and not running again either.
-                t.lowSince = -1L
-                if (t.stalled) Verdict.STALLED else Verdict.OK
-            }
+            rate >= healthyFps -> markHealthy(t)
+            rate < lowFps -> markLow(t, now)
+            else -> markSlow(t)
         }
+    }
+
+    private fun markHealthy(t: Track): Verdict {
+        t.lowSince = -1L
+        if (!t.stalled) return Verdict.OK
+        t.stalled = false
+        return Verdict.RECOVERED
+    }
+
+    private fun markLow(t: Track, now: Long): Verdict {
+        if (t.lowSince < 0) t.lowSince = now
+        return when {
+            t.stalled -> Verdict.STALLED
+            now - t.lowSince >= stallMs -> {
+                t.stalled = true
+                Verdict.STALLED_NOW
+            }
+            else -> Verdict.OK
+        }
+    }
+
+    private fun markSlow(t: Track): Verdict {
+        // Slow, but drawing: not a hang, and not running again either.
+        t.lowSince = -1L
+        return if (t.stalled) Verdict.STALLED else Verdict.OK
     }
 
     /** The screen went off: low stretches start over when it is back. */
@@ -114,16 +124,22 @@ object StallProbe {
             .map { it.split(Regex("\\s+"), limit = 4) }
             .filter { it.size >= 2 && it[0].toIntOrNull() != null }
             .toList()
-        if (rows.isEmpty()) return "threads unavailable: ${ps.trim().take(80)}"
+        return if (rows.isEmpty()) "threads unavailable: ${ps.trim().take(ERROR_CHARS)}"
+        else describeThreads(rows, pid, maxNamed)
+    }
+
+    private fun describeThreads(rows: List<List<String>>, pid: Int, maxNamed: Int): String {
         val states = rows.groupingBy { it[1] }.eachCount().entries.sortedByDescending { it.value }
             .joinToString { "${it.key} ${it.value}" }
         fun describe(r: List<String>): String {
-            val name = r.getOrNull(3) ?: "?"
+            val name = r.getOrNull(COMMAND_COLUMN) ?: "?"
             val wait = r.getOrNull(2)?.takeIf { it != "0" && it != "-" }
             return "$name ${r[1]}${wait?.let { " ($it)" } ?: ""}"
         }
         val main = rows.firstOrNull { it[0].toIntOrNull() == pid }
-        val named = rows.filter { it !== main && INTERESTING.containsMatchIn(it.getOrNull(3).orEmpty()) }.take(maxNamed)
+        val named = rows.filter { it !== main && INTERESTING.containsMatchIn(
+            it.getOrNull(COMMAND_COLUMN).orEmpty()
+        ) }.take(maxNamed)
         return buildString {
             append("${rows.size} threads ($states)")
             main?.let { append("; main ").append(describe(it)) }
@@ -136,7 +152,7 @@ object StallProbe {
         if (dump.isNullOrBlank()) return "process state unavailable"
         val lines = dump.lineSequence().map { it.trim() }
             .filter { PROCESS_KEYS.containsMatchIn(it) }
-            .map { it.take(140) }
+            .map { it.take(THREAD_LINE_CHARS) }
             .distinct()
             .take(maxLines)
             .toList()

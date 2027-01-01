@@ -9,6 +9,9 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
+private const val FULL_SCREEN_DESTROY_DELAY_MS = 500L
+private const val STOP_DESTROY_DELAY_MS = 250L
+
 
 /**
  * The app's registry of virtual displays (one per app) and the entry point for
@@ -22,11 +25,15 @@ open class MediaCore {
         Thread(r, "mediacore-displays").apply { isDaemon = true }
     }
 
-    var virtualDisplayIds: java.util.concurrent.ConcurrentHashMap<String, Int> = java.util.concurrent.ConcurrentHashMap()
+    var virtualDisplayIds: java.util.concurrent.ConcurrentHashMap<String, Int> =
+        java.util.concurrent.ConcurrentHashMap()
+
+    /** Where an app's display draws, and its size; [densityDpi] null = the density preference decides. */
+    class DisplayTarget(val surface: Surface, val width: Int, val height: Int, val densityDpi: Int? = null)
 
     /**
      * Creates the virtual display for [packageName] (or re-points and resizes an
-     * existing one). [densityDpi], when given, is used as-is; otherwise the
+     * existing one). [DisplayTarget.densityDpi], when given, is used as-is; otherwise the
      * upstream density preference ([Prefs.densityScale]/[Prefs.densityAuto]) applies.
      * Lab 8: [displayName] is what reaches DisplayHelper (see [AwakeDisplayName]);
      * the display is still registered under [packageName].
@@ -34,21 +41,19 @@ open class MediaCore {
     fun setupVirtualDisplay(
         context: Context,
         packageName: String,
-        surface: Surface,
-        width: Int,
-        height: Int,
-        densityDpi: Int? = null,
+        target: DisplayTarget,
         displayName: String = packageName
     ) {
-        val density = densityDpi ?: run {
+        val surface = target.surface
+        val width = target.width
+        val height = target.height
+        val density = target.densityDpi ?: run {
             val metrics = context.resources.displayMetrics
             val prefs = Prefs(context)
             computeDensityDpi(
                 width = width,
                 height = height,
-                screenWidth = metrics.widthPixels,
-                screenHeight = metrics.heightPixels,
-                screenDensityDpi = metrics.densityDpi,
+                screen = ScreenSpec(metrics.widthPixels, metrics.heightPixels, metrics.densityDpi),
                 densityScale = prefs.densityScale,
                 densityAuto = prefs.densityAuto
             )
@@ -82,7 +87,7 @@ open class MediaCore {
      */
     fun fullScreen(packageName: String) {
         val savedDisplayId = virtualDisplayIds.remove(packageName) ?: return
-        scheduleDestroy(savedDisplayId, 500)
+        scheduleDestroy(savedDisplayId, FULL_SCREEN_DESTROY_DELAY_MS)
     }
 
     fun stopVirtualDisplay(packageName: String) {
@@ -91,7 +96,7 @@ open class MediaCore {
         val savedDisplayId = virtualDisplayIds.remove(packageName)
         appTaskToClear(packageName)
         if (savedDisplayId != null) {
-            scheduleDestroy(savedDisplayId, 250)
+            scheduleDestroy(savedDisplayId, STOP_DESTROY_DELAY_MS)
         }
     }
 
@@ -121,11 +126,14 @@ open class MediaCore {
     fun updateSurface(packageName: String, surface: Surface) {
         virtualDisplayIds[packageName]?.let {
             ExtendService.svc?.updateVirtualDisplaySurface(it, surface)
-        } ?: throw RuntimeException("Virtual display for $packageName not found")
+        } ?: error("Virtual display for $packageName not found")
     }
 
     open fun virtualDisplayReady(packageName: String, displayID: Int) {}
     open fun appTaskToClear(packageName: String) {}
+
+    /** The screen's pixel size and dpi that a virtual display's density is scaled against. */
+    data class ScreenSpec(val width: Int, val height: Int, val densityDpi: Int)
 
     companion object {
         @Volatile
@@ -138,20 +146,18 @@ open class MediaCore {
         internal fun computeDensityDpi(
             width: Int,
             height: Int,
-            screenWidth: Int,
-            screenHeight: Int,
-            screenDensityDpi: Int,
+            screen: ScreenSpec,
             densityScale: Float,
             densityAuto: Boolean
         ): Int {
-            val raw = if (densityAuto && screenWidth > 0 && screenHeight > 0) {
+            val raw = if (densityAuto && screen.width > 0 && screen.height > 0) {
                 val vdArea = width.toDouble() * height.toDouble()
-                val screenArea = screenWidth.toDouble() * screenHeight.toDouble()
-                (vdArea * screenDensityDpi.toDouble() * densityScale.toDouble()) / screenArea
+                val screenArea = screen.width.toDouble() * screen.height.toDouble()
+                (vdArea * screen.densityDpi.toDouble() * densityScale.toDouble()) / screenArea
             } else {
-                screenDensityDpi.toDouble() * densityScale.toDouble()
+                screen.densityDpi.toDouble() * densityScale.toDouble()
             }
-            return if (raw.isFinite()) raw.roundToInt().coerceAtLeast(1) else screenDensityDpi.coerceAtLeast(1)
+            return if (raw.isFinite()) raw.roundToInt().coerceAtLeast(1) else screen.densityDpi.coerceAtLeast(1)
         }
     }
 }

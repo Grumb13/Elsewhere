@@ -1,5 +1,7 @@
 package dev.grumb13.hinter.bubble
 
+import android.view.Display
+
 /**
  * Lab 7b: reads why a bubble display shows nothing from three dumpsys texts.
  * Diagnosis for the black panel (log 12/12 08:01: "placed ... but drew
@@ -27,6 +29,7 @@ object DisplayDiag {
 
     private val windowDisplayLine = Regex("Display: mDisplayId=(\\d+)")
     private val sleepTag = Regex("\\{\"([^\"]*)\"")
+    private val powerFields = listOf("userActivitySummary=", "lastUserActivityTime=", "mWakeLockSummary=")
     private val stateWord = Regex("\\bstate (\\w+)")
     private val logicalHeader = Regex("^\\s*Display (\\d+):\\s*$")
     private val groupHeader = Regex("^(\\s*)Group (\\d+):\\s*$")
@@ -37,10 +40,10 @@ object DisplayDiag {
         0 -> "UNKNOWN"
         1 -> "OFF"
         2 -> "ON"
-        3 -> "DOZE"
-        4 -> "DOZE_SUSPEND"
-        5 -> "VR"
-        6 -> "ON_SUSPEND"
+        Display.STATE_DOZE -> "DOZE"
+        Display.STATE_DOZE_SUSPEND -> "DOZE_SUSPEND"
+        Display.STATE_VR -> "VR"
+        Display.STATE_ON_SUSPEND -> "ON_SUSPEND"
         else -> "state $state"
     }
 
@@ -49,17 +52,15 @@ object DisplayDiag {
         var current = -1
         for (line in windowDump.lineSequence()) {
             val d = windowDisplayLine.find(line)
+            val t = line.trim()
             if (d != null) {
                 current = d.groupValues[1].toInt()
-                continue
+            } else if (current == displayId && t.startsWith("mSleeping=")) {
+                val sleeping = t.removePrefix("mSleeping=").substringBefore(' ')
+                val tokens = t.substringAfter("mAllSleepTokens=", "")
+                val tags = sleepTag.findAll(tokens).map { it.groupValues[1] }.toList()
+                return "sleeping=$sleeping, " + if (tags.isEmpty()) "no sleep tokens" else "tokens=$tags"
             }
-            if (current != displayId) continue
-            val t = line.trim()
-            if (!t.startsWith("mSleeping=")) continue
-            val sleeping = t.removePrefix("mSleeping=").substringBefore(' ')
-            val tokens = t.substringAfter("mAllSleepTokens=", "")
-            val tags = sleepTag.findAll(tokens).map { it.groupValues[1] }.toList()
-            return "sleeping=$sleeping, " + if (tags.isEmpty()) "no sleep tokens" else "tokens=$tags"
         }
         return "display $displayId not found"
     }
@@ -91,75 +92,52 @@ object DisplayDiag {
     /** Null when [displayId] is not among the logical displays. */
     fun display(displayDump: String, displayId: Int): DisplayInfo? {
         val lines = displayDump.lines()
-        val logical = lines.indexOfFirst { it.trim().startsWith("Logical Displays:") }
-        if (logical < 0) return null
-        var groupId: Int? = null
-        var groupName: String? = null
-        var enabled: String? = null
-        var state: String? = null
-        var uniqueId: String? = null
-        var found = false
-        var i = logical + 1
-        while (i < lines.size) {
-            val t = lines[i].trim()
-            if (t.startsWith("Display Groups:")) break
-            val h = logicalHeader.find(lines[i])
-            if (h != null) {
-                if (found) break
-                found = h.groupValues[1].toInt() == displayId
-                i++
-                continue
-            }
-            if (found) {
-                when {
-                    t.startsWith("mDisplayGroupId=") -> groupId = t.removePrefix("mDisplayGroupId=").toIntOrNull()
-                    t.startsWith("mDisplayGroupName=") -> groupName = t.removePrefix("mDisplayGroupName=")
-                    t.startsWith("mIsEnabled=") -> enabled = t.removePrefix("mIsEnabled=")
-                    t.startsWith("mBaseDisplayInfo=") -> state = stateWord.find(t)?.groupValues?.get(1)
-                    t.startsWith("mPrimaryDisplayDevice=") -> {
-                        val v = t.removePrefix("mPrimaryDisplayDevice=")
-                        val open = v.lastIndexOf('(')
-                        if (open >= 0 && v.endsWith(")")) uniqueId = v.substring(open + 1, v.length - 1)
-                    }
-                }
-            }
-            i++
-        }
-        if (!found) return null
+        val own = logicalLines(lines, displayId) ?: return null
+        fun field(name: String) = own.lastOrNull { it.startsWith("$name=") }?.removePrefix("$name=")
+        val groupId = field("mDisplayGroupId")?.toIntOrNull()
+        val uniqueId = own.lastOrNull { it.startsWith("mPrimaryDisplayDevice=") && '(' in it && it.endsWith(")") }
+            ?.substringAfterLast('(')?.removeSuffix(")")
         val (deviceState, deviceDisplayState, deviceStopped) = deviceFields(lines, uniqueId)
         return DisplayInfo(
-            groupId, groupName, enabled, state, uniqueId,
+            groupId,
+            field("mDisplayGroupName"),
+            field("mIsEnabled"),
+            own.lastOrNull { it.startsWith("mBaseDisplayInfo=") }?.let { stateWord.find(it)?.groupValues?.get(1) },
+            uniqueId,
             groupId?.let { groupMembers(lines, it) } ?: emptyList(),
             deviceState, deviceDisplayState, deviceStopped
         )
     }
 
+    /** The trimmed lines under [displayId]'s own header in the "Logical Displays" part; null without one. */
+    private fun logicalLines(lines: List<String>, displayId: Int): List<String>? {
+        val start = lines.indexOfFirst { it.trim().startsWith("Logical Displays:") }
+        if (start < 0) return null
+        val part = lines.drop(start + 1).takeWhile { !it.trim().startsWith("Display Groups:") }
+        val at = part.indexOfFirst { logicalHeader.find(it)?.groupValues?.get(1)?.toInt() == displayId }
+        return if (at < 0) null
+        else part.drop(at + 1).takeWhile { logicalHeader.find(it) == null }.map { it.trim() }
+    }
+
     private fun groupMembers(lines: List<String>, groupId: Int): List<Int> {
         val start = lines.indexOfFirst { it.trim().startsWith("Display Groups:") }
         if (start < 0) return emptyList()
-        val members = ArrayList<Int>()
-        var indent = -1
-        for (i in start + 1 until lines.size) {
-            val line = lines[i]
-            if (line.isBlank()) continue
-            val g = groupHeader.find(line)
-            if (g != null) {
-                indent = if (g.groupValues[2].toInt() == groupId) g.groupValues[1].length else -1
-                continue
-            }
-            val lead = line.length - line.trimStart().length
-            if (indent >= 0 && lead <= indent) break
-            if (indent < 0) continue
-            groupMember.find(line)?.let { members += it.groupValues[1].toInt() }
+        val part = lines.drop(start + 1).filter { it.isNotBlank() }
+        val at = part.indexOfFirst { groupHeader.find(it)?.groupValues?.get(2)?.toInt() == groupId }
+        return if (at < 0) emptyList() else {
+            val indent = indentOf(part[at])
+            part.drop(at + 1).takeWhile { indentOf(it) > indent }
+                .mapNotNull { groupMember.find(it)?.groupValues?.get(1)?.toInt() }
         }
-        return members
     }
+
+    private fun indentOf(line: String) = line.length - line.trimStart().length
 
     /** state, mDisplayState and mStopped of the device with [uniqueId] (nulls when not found). */
     private fun deviceFields(lines: List<String>, uniqueId: String?): Array<String?> {
         val none = arrayOf<String?>(null, null, null)
-        if (uniqueId == null) return none
-        val at = lines.indexOfFirst { it.contains("DisplayDeviceInfo{") && it.contains("uniqueId=\"$uniqueId\"") }
+        val at = if (uniqueId == null) -1
+        else lines.indexOfFirst { it.contains("DisplayDeviceInfo{") && it.contains("uniqueId=\"$uniqueId\"") }
         if (at < 0) return none
         val state = stateWord.find(lines[at])?.groupValues?.get(1)
         var displayState: String? = null
@@ -200,15 +178,18 @@ object DisplayDiag {
         val sb = StringBuilder("device ${global ?: "?"}")
         if (groupId == null) return sb.toString()
         val at = lines.indexOfFirst { it.trim() == "displayGroupId=$groupId" }
-        if (at < 0) return sb.append("; group $groupId not in dumpsys power").toString()
+        val fields = if (at < 0) null else collectPowerFields(lines, at)
+        return if (fields == null) sb.append("; group $groupId not in dumpsys power").toString()
+        else sb.append("; group $groupId: ").append(fields.joinToString(", ").ifEmpty { "no fields" }).toString()
+    }
+
+    private fun collectPowerFields(lines: List<String>, at: Int): ArrayList<String> {
         val fields = ArrayList<String>()
         for (i in at + 1 until lines.size) {
             val t = lines[i].trim()
             if (t.startsWith("displayGroupId=") || t.isEmpty() || !t.contains('=')) break
-            if (t.startsWith("userActivitySummary=") || t.startsWith("lastUserActivityTime=") ||
-                t.startsWith("mWakeLockSummary=") || t.contains("akefulness")
-            ) fields += t
+            if (powerFields.any { t.startsWith(it) } || t.contains("akefulness")) fields += t
         }
-        return sb.append("; group $groupId: ").append(fields.joinToString(", ").ifEmpty { "no fields" }).toString()
+        return fields
     }
 }

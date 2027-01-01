@@ -21,7 +21,10 @@ internal object RustPanel {
     external fun open(width: Int, height: Int, usage: Long, max: Int): Long
     external fun events(id: Long): Int
     external fun surface(id: Long): Surface?
-    /** Fills [out]: [image or 0, buffer, timestamp, fence or -1, 1 when a newer one waits, 1 on error, 1 when the layer has it]; false once closed. Ends the rest. */
+    /**
+     * Fills [out]: [image or 0, buffer, timestamp, fence or -1, 1 when a newer one waits, 1 on error, 1 when the layer
+     * has it]; false once closed. Ends the rest.
+     */
     external fun next(id: Long, out: LongArray): Boolean
     external fun buffer(id: Long, image: Long): HardwareBuffer?
     /** [address] may go to the layer from now on, or is not used any more. */

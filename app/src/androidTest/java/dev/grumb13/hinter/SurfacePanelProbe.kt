@@ -49,7 +49,10 @@ class SurfacePanelProbe {
         Pose("rest") { _, _ -> },
         Pose("card-alpha") { c, _ -> c.alpha = 0.5f },
         Pose("panel-alpha") { _, p -> p.alpha = 0.5f },
-        Pose("card-zoom") { c, _ -> c.pivotX = 0f; c.pivotY = 0f; c.scaleX = 0.7f; c.scaleY = 0.7f; c.translationX = 90f; c.translationY = 140f },
+        Pose("card-zoom") { c, _ ->
+            c.pivotX = 0f; c.pivotY = 0f; c.scaleX = 0.7f; c.scaleY = 0.7f
+            c.translationX = 90f; c.translationY = 140f
+        },
         Pose("panel-shift") { _, p -> p.translationY = 120f; p.scaleX = 0.97f; p.scaleY = 0.97f },
         Pose("panel-turned") { _, p -> p.rotation = 90f },
     )
@@ -111,7 +114,9 @@ class SurfacePanelProbe {
                 panel.addView(picture(kind, drawn), FrameLayout.LayoutParams(fill, fill))
                 content.addView(panel, FrameLayout.LayoutParams(fill, fill))
                 card.addView(content, FrameLayout.LayoutParams(fill, fill))
-                root.addView(View(ctx).apply { setBackgroundColor(0xB3000000.toInt()) }, FrameLayout.LayoutParams(fill, fill))
+                root.addView(
+                    View(ctx).apply { setBackgroundColor(0xB3000000.toInt()) }, FrameLayout.LayoutParams(fill, fill)
+                )
                 root.addView(card, FrameLayout.LayoutParams(W, H, Gravity.CENTER))
                 pose.apply(card, panel)
                 // Touchable like the real panel: Android caps untouchable overlays at 80 % opacity.
@@ -154,7 +159,10 @@ class SurfacePanelProbe {
             }
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(h: SurfaceHolder) = Unit
-                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) { draw(h.surface); drawn.countDown() }
+                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {
+                    draw(h.surface)
+                    drawn.countDown()
+                }
                 override fun surfaceDestroyed(h: SurfaceHolder) = Unit
             })
         }

@@ -59,8 +59,19 @@ class PanelHitchWatchTest {
             Pause(0, 180, Kind.DRAW, "HardwareRenderer.nSyncAndDrawFrame"),
             Pause(0, 110, Kind.UNCLEAR, "?")
         )
-        val s = PanelHitchWatch.summarize(kept, 61_500, total = 7, counts = mapOf(Kind.STARVED to 4, Kind.BUSY to 1, Kind.DRAW to 1, Kind.UNCLEAR to 1))
-        assertTrue(s, s.startsWith("hitch watch 61 s: 7 pauses > 100 ms on Hinter's UI thread (no CPU 4, draw/GPU 1, busy 1, unclear 1); worst: 420 ms busy in ExpandedWindow.layoutAll at "))
+        val s = PanelHitchWatch.summarize(
+            kept,
+            61_500,
+            total = 7,
+            counts = mapOf(Kind.STARVED to 4, Kind.BUSY to 1, Kind.DRAW to 1, Kind.UNCLEAR to 1)
+        )
+        assertTrue(
+            s,
+            s.startsWith(
+                "hitch watch 61 s: 7 pauses > 100 ms on Hinter's UI thread (no CPU 4, draw/GPU 1, busy 1, unclear " +
+                    "1); worst: 420 ms busy in ExpandedWindow.layoutAll at "
+            )
+        )
         assertTrue(s, s.contains("180 ms draw/GPU in HardwareRenderer.nSyncAndDrawFrame at "))
         assertTrue(s, s.contains("120 ms no CPU at "))
         assertTrue(s, !s.contains("110 ms"))

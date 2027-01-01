@@ -6,6 +6,49 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
+private const val EASE_OUT_SCALE = 2f
+
+private const val UNFURL_OVERHANG = 0.06f
+private const val UNFURL_SCALE_X = 0.86f
+private const val UNFURL_SCALE_Y = 0.80f
+private const val UNFURL_EDGE_OFFSET = 18f
+private const val CUBIC = 3
+private const val EASE_MIDDLE = 0.5f
+private const val EASE_IN_FACTOR = 4f
+private const val OPEN_WIDTH_SPAN = 0.84f
+private const val OPEN_WIDTH_OVERSHOOT = 0.42f
+private const val OPEN_HEIGHT_FROM = 0.10f
+private const val OPEN_HEIGHT_SPAN = 0.90f
+private const val OPEN_HEIGHT_OVERSHOOT = 0.34f
+private const val OPEN_X_SPAN = 0.88f
+private const val OPEN_Y_FROM = 0.08f
+private const val OPEN_Y_SPAN = 0.92f
+private const val OPEN_RADIUS_FROM = 0.18f
+private const val OPEN_RADIUS_SPAN = 0.72f
+private const val OPEN_SHELL_SPAN = 0.16f
+private const val OPEN_CONTENT_FROM = 0.22f
+private const val OPEN_CONTENT_SPAN = 0.45f
+private const val OPEN_BRIDGE_FROM = 0.06f
+private const val OPEN_BRIDGE_END = 0.56f
+private const val OPEN_BRIDGE_PEAK = 0.24f
+private const val OPEN_BRIDGE_RISE = 0.18f
+private const val OPEN_BRIDGE_FALL = 0.32f
+private const val CLOSE_HEIGHT_SPAN = 0.82f
+private const val CLOSE_WIDTH_FROM = 0.14f
+private const val CLOSE_WIDTH_SPAN = 0.86f
+private const val CLOSE_X_FROM = 0.10f
+private const val CLOSE_X_SPAN = 0.90f
+private const val CLOSE_Y_SPAN = 0.80f
+private const val CLOSE_RADIUS_SPAN = 0.78f
+private const val CLOSE_CONTENT_SPAN = 0.55f
+private const val CLOSE_SHELL_FROM = 0.82f
+private const val CLOSE_SHELL_SPAN = 0.18f
+private const val CLOSE_BRIDGE_FROM = 0.24f
+private const val CLOSE_BRIDGE_END = 0.80f
+private const val CLOSE_BRIDGE_PEAK = 0.52f
+private const val CLOSE_BRIDGE_RISE = 0.28f
+private const val CLOSE_BRIDGE_FALL = 0.28f
+
 /** A rectangle in pixels: plain Kotlin, so the transition maths can be unit-tested. */
 data class Box(val left: Float, val top: Float, val width: Float, val height: Float) {
     fun offset(dx: Float, dy: Float) = Box(left + dx, top + dy, width, height)
@@ -84,17 +127,15 @@ object CardMorph {
         card: Box,
         anchor: Box?,
         right: Boolean,
-        scaleX: Float = 0.86f,
-        scaleY: Float = 0.80f,
-        edgeOffsetPx: Float = 18f
+        edgeOffsetPx: Float = UNFURL_EDGE_OFFSET
     ): Box {
-        val w = card.width * scaleX
-        val h = card.height * scaleY
+        val w = card.width * UNFURL_SCALE_X
+        val h = card.height * UNFURL_SCALE_Y
         val left = if (right) card.left + card.width - w + edgeOffsetPx else card.left - edgeOffsetPx
         val anchorCy = if (anchor != null) anchor.top + anchor.height / 2f else card.top + card.height / 2f
         val rawTop = anchorCy - h / 2f
-        val minTop = card.top - card.height * 0.06f
-        val maxTop = card.top + card.height - h + card.height * 0.06f
+        val minTop = card.top - card.height * UNFURL_OVERHANG
+        val maxTop = card.top + card.height - h + card.height * UNFURL_OVERHANG
         val top = rawTop.coerceIn(minOf(minTop, maxTop), maxOf(minTop, maxTop))
         return Box(left, top, w, h)
     }
@@ -111,7 +152,7 @@ object CardMorph {
      * [tolerance]); only then can the panel pass for the app in full screen.
      */
     fun sameShape(w1: Int, h1: Int, w2: Int, h2: Int, tolerance: Float = 0.02f): Boolean {
-        if (w1 <= 0 || h1 <= 0 || w2 <= 0 || h2 <= 0) return false
+        if (minOf(w1, h1, w2, h2) <= 0) return false
         val a = w1.toFloat() / h1
         val b = w2.toFloat() / h2
         return abs(a - b) / b <= tolerance
@@ -148,11 +189,11 @@ object CardMorph {
         return 1f + (s + 1f) * p * p * p + s * p * p
     }
 
-    private fun easeOutCubic(t: Float): Float = 1f - (1f - t.coerceIn(0f, 1f)).pow(3)
+    private fun easeOutCubic(t: Float): Float = 1f - (1f - t.coerceIn(0f, 1f)).pow(CUBIC)
 
     private fun easeInOutCubic(t: Float): Float {
         val x = t.coerceIn(0f, 1f)
-        return if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+        return if (x < EASE_MIDDLE) EASE_IN_FACTOR * x * x * x else 1f - (-EASE_OUT_SCALE * x + 2f).pow(CUBIC) / 2f
     }
 
     private fun mix(a: Float, b: Float, t: Float): Float = a + (b - a) * t
@@ -164,10 +205,10 @@ object CardMorph {
      */
     fun liquidOpen(card: Box, anchor: Box, pRaw: Float, cardRadius: Float): LiquidFrame {
         val p = pRaw.coerceIn(0f, 1f)
-        val px = easeOutBack((p / 0.84f).coerceIn(0f, 1f), 0.42f)
-        val py = easeOutBack(((p - 0.10f) / 0.90f).coerceIn(0f, 1f), 0.34f)
-        val pPosX = easeOutCubic((p / 0.88f).coerceIn(0f, 1f))
-        val pPosY = easeOutCubic(((p - 0.08f) / 0.92f).coerceIn(0f, 1f))
+        val px = easeOutBack((p / OPEN_WIDTH_SPAN).coerceIn(0f, 1f), OPEN_WIDTH_OVERSHOOT)
+        val py = easeOutBack(((p - OPEN_HEIGHT_FROM) / OPEN_HEIGHT_SPAN).coerceIn(0f, 1f), OPEN_HEIGHT_OVERSHOOT)
+        val pPosX = easeOutCubic((p / OPEN_X_SPAN).coerceIn(0f, 1f))
+        val pPosY = easeOutCubic(((p - OPEN_Y_FROM) / OPEN_Y_SPAN).coerceIn(0f, 1f))
 
         val startW = anchor.width.coerceAtLeast(1f)
         val startH = anchor.height.coerceAtLeast(1f)
@@ -178,13 +219,14 @@ object CardMorph {
         val cur = Box(cx - w / 2f, cy - h / 2f, w, h)
 
         val circleR = min(w, h) / 2f
-        val visualR = mix(circleR, cardRadius, easeOutCubic(((p - 0.18f) / 0.72f).coerceIn(0f, 1f)))
-        val shellAlpha = (p / 0.16f).coerceIn(0f, 1f)
-        val contentAlpha = ((p - 0.22f) / 0.45f).coerceIn(0f, 1f)
+        val visualR =
+            mix(circleR, cardRadius, easeOutCubic(((p - OPEN_RADIUS_FROM) / OPEN_RADIUS_SPAN).coerceIn(0f, 1f)))
+        val shellAlpha = (p / OPEN_SHELL_SPAN).coerceIn(0f, 1f)
+        val contentAlpha = ((p - OPEN_CONTENT_FROM) / OPEN_CONTENT_SPAN).coerceIn(0f, 1f)
         val bridge = when {
-            p <= 0.06f || p >= 0.56f -> 0f
-            p < 0.24f -> (p - 0.06f) / 0.18f
-            else -> 1f - (p - 0.24f) / 0.32f
+            p <= OPEN_BRIDGE_FROM || p >= OPEN_BRIDGE_END -> 0f
+            p < OPEN_BRIDGE_PEAK -> (p - OPEN_BRIDGE_FROM) / OPEN_BRIDGE_RISE
+            else -> 1f - (p - OPEN_BRIDGE_PEAK) / OPEN_BRIDGE_FALL
         }.coerceIn(0f, 1f)
 
         return LiquidFrame(
@@ -204,10 +246,10 @@ object CardMorph {
      */
     fun liquidClose(card: Box, anchor: Box, pRaw: Float, cardRadius: Float): LiquidFrame {
         val p = pRaw.coerceIn(0f, 1f)
-        val py = easeInOutCubic((p / 0.82f).coerceIn(0f, 1f))
-        val px = easeInOutCubic(((p - 0.14f) / 0.86f).coerceIn(0f, 1f))
-        val pPosX = easeInOutCubic(((p - 0.10f) / 0.90f).coerceIn(0f, 1f))
-        val pPosY = easeInOutCubic((p / 0.80f).coerceIn(0f, 1f))
+        val py = easeInOutCubic((p / CLOSE_HEIGHT_SPAN).coerceIn(0f, 1f))
+        val px = easeInOutCubic(((p - CLOSE_WIDTH_FROM) / CLOSE_WIDTH_SPAN).coerceIn(0f, 1f))
+        val pPosX = easeInOutCubic(((p - CLOSE_X_FROM) / CLOSE_X_SPAN).coerceIn(0f, 1f))
+        val pPosY = easeInOutCubic((p / CLOSE_Y_SPAN).coerceIn(0f, 1f))
 
         val endW = anchor.width.coerceAtLeast(1f)
         val endH = anchor.height.coerceAtLeast(1f)
@@ -218,13 +260,13 @@ object CardMorph {
         val cur = Box(cx - w / 2f, cy - h / 2f, w, h)
 
         val circleR = min(w, h) / 2f
-        val visualR = mix(cardRadius, circleR, easeInOutCubic((p / 0.78f).coerceIn(0f, 1f)))
-        val contentAlpha = (1f - p / 0.55f).coerceIn(0f, 1f)
-        val shellAlpha = (1f - (p - 0.82f) / 0.18f).coerceIn(0f, 1f)
+        val visualR = mix(cardRadius, circleR, easeInOutCubic((p / CLOSE_RADIUS_SPAN).coerceIn(0f, 1f)))
+        val contentAlpha = (1f - p / CLOSE_CONTENT_SPAN).coerceIn(0f, 1f)
+        val shellAlpha = (1f - (p - CLOSE_SHELL_FROM) / CLOSE_SHELL_SPAN).coerceIn(0f, 1f)
         val bridge = when {
-            p <= 0.24f || p >= 0.80f -> 0f
-            p < 0.52f -> (p - 0.24f) / 0.28f
-            else -> 1f - (p - 0.52f) / 0.28f
+            p <= CLOSE_BRIDGE_FROM || p >= CLOSE_BRIDGE_END -> 0f
+            p < CLOSE_BRIDGE_PEAK -> (p - CLOSE_BRIDGE_FROM) / CLOSE_BRIDGE_RISE
+            else -> 1f - (p - CLOSE_BRIDGE_PEAK) / CLOSE_BRIDGE_FALL
         }.coerceIn(0f, 1f)
 
         return LiquidFrame(

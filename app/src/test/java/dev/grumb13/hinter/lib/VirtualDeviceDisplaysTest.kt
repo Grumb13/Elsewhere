@@ -8,7 +8,8 @@ class VirtualDeviceDisplaysTest {
     // Shape of `cmd companiondevice list 0` on the Android 17 emulator (18/12-26), shortened.
     private fun line(id: Int, pkg: String, profile: String?, revoked: Boolean = false) =
         "Association{mId=$id, mUserId=0, mPackageName='$pkg', mDeviceMacAddress=02:00:00:48:4e:54, " +
-            "mDisplayName='x', mDeviceProfile='${profile ?: "null"}', mSelfManaged=false, mRevoked=$revoked, mPending=false}"
+            "mDisplayName='x', mDeviceProfile='${profile ?: "null"}', mSelfManaged=false, mRevoked=$revoked, " +
+                "mPending=false}"
 
     @Test
     fun `finds the shell's app streaming association`() {
@@ -49,7 +50,8 @@ class VirtualDeviceDisplaysTest {
     @Test
     fun `nothing readable falls back to the flag, and an odd answer says so`() {
         assertEquals(true, VirtualDeviceDisplays.sharesPhoneGroup(listOf(5), { null }, { "true\n" }).first)
-        val (shared, why) = VirtualDeviceDisplays.sharesPhoneGroup(emptyList(), { null }, { "Error: no such namespace" })
+        val (shared, why) =
+            VirtualDeviceDisplays.sharesPhoneGroup(emptyList(), { null }, { "Error: no such namespace" })
         assertEquals(false, shared)
         assertEquals("no display to look at; separate_timeouts unreadable (Error: no such namespace)", why)
     }

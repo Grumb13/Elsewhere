@@ -12,9 +12,7 @@ class MediaCoreDensityTest {
         val dpi = MediaCore.computeDensityDpi(
             width = 1440,
             height = 3120,
-            screenWidth = 1440,
-            screenHeight = 3120,
-            screenDensityDpi = 560,
+            screen = MediaCore.ScreenSpec(1440, 3120, 560),
             densityScale = 1.0f,
             densityAuto = true
         )
@@ -26,9 +24,7 @@ class MediaCoreDensityTest {
         val dpi = MediaCore.computeDensityDpi(
             width = 720,
             height = 1560,
-            screenWidth = 1440,
-            screenHeight = 3120,
-            screenDensityDpi = 560,
+            screen = MediaCore.ScreenSpec(1440, 3120, 560),
             densityScale = 1.0f,
             densityAuto = true
         )
@@ -40,9 +36,7 @@ class MediaCoreDensityTest {
         val dpi = MediaCore.computeDensityDpi(
             width = 500,
             height = 800,
-            screenWidth = 1440,
-            screenHeight = 3120,
-            screenDensityDpi = 420,
+            screen = MediaCore.ScreenSpec(1440, 3120, 420),
             densityScale = 0.75f,
             densityAuto = false
         )
@@ -54,9 +48,7 @@ class MediaCoreDensityTest {
         val zeroScreen = MediaCore.computeDensityDpi(
             width = 1080,
             height = 1920,
-            screenWidth = 0,
-            screenHeight = 0,
-            screenDensityDpi = 420,
+            screen = MediaCore.ScreenSpec(0, 0, 420),
             densityScale = 1.0f,
             densityAuto = true
         )
@@ -65,9 +57,7 @@ class MediaCoreDensityTest {
         val tiny = MediaCore.computeDensityDpi(
             width = 1,
             height = 1,
-            screenWidth = 1440,
-            screenHeight = 3120,
-            screenDensityDpi = 560,
+            screen = MediaCore.ScreenSpec(1440, 3120, 560),
             densityScale = 0.1f,
             densityAuto = true
         )

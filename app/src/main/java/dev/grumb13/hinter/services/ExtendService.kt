@@ -34,6 +34,8 @@ import dev.grumb13.hinter.lib.MediaCore
 import rikka.shizuku.Shizuku
 import java.util.concurrent.Executors
 
+private const val MS_PER_SECOND = 1000
+
 
 /**
  * Foreground service that owns the bubble. It binds the Shizuku root process
@@ -73,8 +75,8 @@ class ExtendService : Service(), BubbleController.Host {
             override fun appTaskToClear(packageName: String) {
                 val r = try {
                     svc?.exitTasks(packageName)
-                } catch (e: Exception) {
-                    "Error: ${e.javaClass.simpleName}: ${e.message}"
+                } catch (expected: Exception) {
+                    "Error: ${expected.javaClass.simpleName}: ${expected.message}"
                 }
                 logging.i("exitTasks $packageName: $r", "Session")
             }
@@ -162,9 +164,9 @@ class ExtendService : Service(), BubbleController.Host {
                     // 1.7.0: only a log line, so it no longer holds up the bubble's start.
                     if (!destroyed) logDevice()
                 }
-            } catch (e: Exception) {
+            } catch (expected: Exception) {
                 // Never start the controller ahead of registration and orphan cleanup.
-                logging.e(e, "ExtendService")
+                logging.e(expected, "ExtendService")
                 main.post {
                     if (destroyed || svc !== connected) return@post
                     svc = null
@@ -212,16 +214,24 @@ class ExtendService : Service(), BubbleController.Host {
 
     /** Main thread. Queues one automatic bind while the budget lasts; false when spent. */
     private fun scheduleRebind(why: String): Boolean {
-        if (destroyed || !prefs.bubbleEnabled) return true
-        val wait = rebind.next() ?: return false
-        logging.i("RootService: $why - binding again in ${wait / 1000} s", "ExtendService")
-        main.removeCallbacks(rebindNow)
-        main.postDelayed(rebindNow, wait)
-        return true
+        return if (destroyed || !prefs.bubbleEnabled) {
+            true
+        } else {
+            val wait = rebind.next()
+            if (wait == null) {
+                false
+            } else {
+                logging.i("RootService: $why - binding again in ${wait / MS_PER_SECOND} s", "ExtendService")
+                main.removeCallbacks(rebindNow)
+                main.postDelayed(rebindNow, wait)
+                true
+            }
+        }
     }
 
     private fun rebindIfNeeded() {
-        if (destroyed || svc != null || binding || !prefs.bubbleEnabled) return
+        val inactive = destroyed || svc != null
+        if (inactive || binding || !prefs.bubbleEnabled) return
         val shizukuUp = try { Shizuku.pingBinder() } catch (_: Exception) { false }
         if (!shizukuUp) {
             // binderReceivedListener binds as soon as Shizuku is back.
@@ -239,8 +249,8 @@ class ExtendService : Service(), BubbleController.Host {
     private fun registerWithWatchdog(connected: IRootService) {
         val report = try {
             connected.registerClient(CLIENT_TOKEN)
-        } catch (e: Exception) {
-            "registering failed: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            "registering failed: ${expected.javaClass.simpleName}: ${expected.message}"
         }
         if (!report.isNullOrBlank()) logging.i("RootService watchdog: $report", "ExtendService")
     }
@@ -249,8 +259,8 @@ class ExtendService : Service(), BubbleController.Host {
     private fun logDevice() {
         val line = try {
             DeviceCheck.line(this) { cmd -> svc?.executeCommand(cmd) }
-        } catch (e: Exception) {
-            "check failed: ${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            "check failed: ${expected.javaClass.simpleName}: ${expected.message}"
         }
         logging.i(line, "Device")
     }
@@ -269,10 +279,13 @@ class ExtendService : Service(), BubbleController.Host {
             if (!staleReport.isNullOrBlank()) {
                 // An old daemon is either from an earlier versionCode or one this version
                 // left behind when the bubble was turned off (Shizuku does not always end it).
-                logging.i("Cleaned up stale RootService daemon(s) from an earlier start or version: $staleReport", "ExtendService")
+                logging.i(
+                    "Cleaned up stale RootService daemon(s) from an earlier start or version: $staleReport",
+                    "ExtendService"
+                )
             }
-        } catch (e: Exception) {
-            logging.e(e, "ExtendService")
+        } catch (expected: Exception) {
+            logging.e(expected, "ExtendService")
         }
         try {
             if (destroyed || svc !== connected || core?.virtualDisplayIds?.isNotEmpty() == true) return
@@ -287,8 +300,8 @@ class ExtendService : Service(), BubbleController.Host {
                     ).show()
                 }
             }
-        } catch (e: Exception) {
-            logging.e(e, "ExtendService")
+        } catch (expected: Exception) {
+            logging.e(expected, "ExtendService")
         }
     }
 
@@ -351,26 +364,30 @@ class ExtendService : Service(), BubbleController.Host {
     override fun onBind(intent: Intent): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_TURN_OFF) {
-            if (sessionCountOrZero == 0) {
-                onTurnOffRequested()
-            } else {
-                // Avoid Android 12+ notification trampoline from a service PendingIntent;
-                // simply refresh the notification so the stale action disappears.
-                updateNotification(sessionCountOrZero)
+        return when {
+            intent?.action == ACTION_TURN_OFF -> {
+                if (sessionCountOrZero == 0) {
+                    onTurnOffRequested()
+                } else {
+                    // Avoid Android 12+ notification trampoline from a service PendingIntent;
+                    // simply refresh the notification so the stale action disappears.
+                    updateNotification(sessionCountOrZero)
+                }
+                START_NOT_STICKY
             }
-            return START_NOT_STICKY
+            !prefs.bubbleEnabled -> {
+                stopSelf(startId)
+                START_NOT_STICKY
+            }
+            else -> {
+                if (svc == null) {
+                    bindPrivilegedService()
+                } else if (initialSyncDone && !destroyed) {
+                    controller.start()
+                }
+                START_STICKY
+            }
         }
-        if (!prefs.bubbleEnabled) {
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-        if (svc == null) {
-            bindPrivilegedService()
-        } else if (initialSyncDone && !destroyed) {
-            controller.start()
-        }
-        return START_STICKY
     }
 
     private fun bindPrivilegedService() {
@@ -386,12 +403,12 @@ class ExtendService : Service(), BubbleController.Host {
             Shizuku.bindUserService(svcArgs, svcConnection)
             main.removeCallbacks(bindWatch)
             main.postDelayed(bindWatch, BIND_ANSWER_MS)
-        } catch (e: Exception) {
+        } catch (expected: Exception) {
             binding = false
-            logging.e(e, "ExtendService")
+            logging.e(expected, "ExtendService")
             Toast.makeText(
                 applicationContext,
-                getString(R.string.service_shizuku_unavailable, e.message ?: e.javaClass.simpleName),
+                getString(R.string.service_shizuku_unavailable, expected.message ?: expected.javaClass.simpleName),
                 Toast.LENGTH_LONG
             ).show()
             stopSelf()
@@ -401,24 +418,33 @@ class ExtendService : Service(), BubbleController.Host {
     /** No answer from Shizuku [BIND_ANSWER_MS] after a bind: drop the request and ask again. */
     private fun onBindSilent() {
         if (destroyed || svc != null || !binding) return
-        val waited = BIND_ANSWER_MS / 1000
+        val waited = BIND_ANSWER_MS / MS_PER_SECOND
         try {
             Shizuku.unbindUserService(svcArgs, svcConnection, false)
             // The first silence may be a slow daemon: keep it. After that, ask
             // Shizuku to end the process so the next bind starts a fresh one.
             if (bindTries > 1) Shizuku.unbindUserService(svcArgs, svcConnection, true)
-        } catch (e: Exception) {
-            logging.i("Dropping the unanswered RootService request failed: ${e.javaClass.simpleName}: ${e.message}", "ExtendService")
+        } catch (expected: Exception) {
+            logging.i(
+                "Dropping the unanswered RootService request failed: ${expected.javaClass.simpleName}: " +
+                    "${expected.message}",
+                "ExtendService"
+            )
         }
         binding = false
         if (bindTries > BIND_RETRIES) {
             bindTries = 0
-            if (scheduleRebind("no answer in ${BIND_RETRIES + 1} tries of $waited s")) return
-            logging.i("RootService did not answer - giving up until Show bubble is switched on again", "ExtendService")
-            Toast.makeText(applicationContext, getString(R.string.service_root_no_answer), Toast.LENGTH_LONG).show()
+            if (!scheduleRebind("no answer in ${BIND_RETRIES + 1} tries of $waited s")) {
+                logging.i(
+                    "RootService did not answer - giving up until Show bubble is switched on again", "ExtendService"
+                )
+                Toast.makeText(applicationContext, getString(R.string.service_root_no_answer), Toast.LENGTH_LONG).show()
+            }
             return
         }
-        logging.i("RootService did not answer within $waited s - asking Shizuku again (try ${bindTries + 1})", "ExtendService")
+        logging.i(
+            "RootService did not answer within $waited s - asking Shizuku again (try ${bindTries + 1})", "ExtendService"
+        )
         bindPrivilegedService()
     }
 
@@ -429,8 +455,8 @@ class ExtendService : Service(), BubbleController.Host {
         if (permissions.isEmpty()) return
         val r = try {
             connected.grantPermissions(permissions)
-        } catch (e: Exception) {
-            "Error: ${e.message}"
+        } catch (expected: Exception) {
+            "Error: ${expected.message}"
         }
         logging.d(r.toString(), "ExtendService")
     }
@@ -473,6 +499,23 @@ class ExtendService : Service(), BubbleController.Host {
         if (controllerLazy.isInitialized()) {
             controller.shutdown()
         }
+        shutdownMediaCore(isCurrentInstance)
+        val t = startDisplayRelease(liveSvc)
+        // Unbinding below removes the root process, so let the bubble's cleanup and the
+        // display release finish first. 1.7.0: both run at once against one deadline
+        // (they were waited for one after the other, up to 2 s + 1.5 s on this thread).
+        // The waits end as soon as the work does; the cap only bounds a hung Shizuku.
+        if (controllerLazy.isInitialized()) controller.awaitCleanup(deadline)
+        awaitDisplayRelease(t, deadline)
+        unbindRootService()
+        unregisterReceivers()
+        if (isCurrentInstance) svc = null
+        BubbleSwitch.onServiceDestroyed()
+        BubbleTileService.requestUpdate(this)
+        super.onDestroy()
+    }
+
+    private fun shutdownMediaCore(isCurrentInstance: Boolean) {
         // Cancel pending MediaCore timers and flush any remaining virtual displays on a
         // bounded helper thread before unbinding RootService so nothing leaks or stalls main.
         if (isCurrentInstance) {
@@ -482,38 +525,51 @@ class ExtendService : Service(), BubbleController.Host {
             }
             MediaCore.mInstance = null
         }
-        val t = liveSvc?.let {
-            Thread({
-                try { it.destroyAllVirtualDisplays() } catch (_: Throwable) {}
-            }, "extend-destroy-displays").apply {
-                isDaemon = true
-                start()
-            }
+    }
+
+    private fun startDisplayRelease(liveSvc: IRootService?): Thread? = liveSvc?.let {
+        Thread({
+            try { it.destroyAllVirtualDisplays() } catch (_: Throwable) {}
+        }, "extend-destroy-displays").apply {
+            isDaemon = true
+            start()
         }
-        // Unbinding below removes the root process, so let the bubble's cleanup and the
-        // display release finish first. 1.7.0: both run at once against one deadline
-        // (they were waited for one after the other, up to 2 s + 1.5 s on this thread).
-        // The waits end as soon as the work does; the cap only bounds a hung Shizuku.
-        if (controllerLazy.isInitialized()) controller.awaitCleanup(deadline)
-        if (t != null) {
-            try { t.join((deadline - android.os.SystemClock.uptimeMillis()).coerceAtLeast(1L)) } catch (_: InterruptedException) {}
-            if (t.isAlive) {
-                logging.i("Releasing the virtual displays was still running after $TEARDOWN_MAX_MS ms; unbinding anyway", "ExtendService")
-            }
+    }
+
+    private fun awaitDisplayRelease(t: Thread?, deadline: Long) {
+        if (t == null) return
+        try { t.join(
+            (deadline - android.os.SystemClock.uptimeMillis()).coerceAtLeast(1L)
+        ) } catch (_: InterruptedException) {}
+        if (t.isAlive) {
+            logging.i(
+                "Releasing the virtual displays was still running after $TEARDOWN_MAX_MS ms; unbinding anyway",
+                "ExtendService"
+            )
         }
+    }
+
+    private fun unbindRootService() {
         // unbindUserService(remove = true) alone only asks Shizuku to remove the
         // root process; it leaves this connection in Shizuku's client list (verified
         // in the api-13.1.5 bytecode), so the next bind would call this dead
         // instance again. Unregister the connection first, then request removal.
         try {
             Shizuku.unbindUserService(svcArgs, svcConnection, false)
-        } catch (e: Exception) {
-            logging.i("Unregistering the RootService connection failed: ${e.javaClass.simpleName}: ${e.message}", "ExtendService")
+        } catch (expected: Exception) {
+            logging.i(
+                "Unregistering the RootService connection failed: " +
+                            "${expected.javaClass.simpleName}: ${expected.message}",
+                "ExtendService"
+            )
         }
         try {
             Shizuku.unbindUserService(svcArgs, svcConnection, true)
         } catch (_: Exception) {
         }
+    }
+
+    private fun unregisterReceivers() {
         try {
             unregisterReceiver(configReceiver)
         } catch (_: Exception) {
@@ -522,10 +578,6 @@ class ExtendService : Service(), BubbleController.Host {
             unregisterReceiver(screenReceiver)
         } catch (_: Exception) {
         }
-        if (isCurrentInstance) svc = null
-        BubbleSwitch.onServiceDestroyed()
-        BubbleTileService.requestUpdate(this)
-        super.onDestroy()
     }
 
     companion object {
@@ -575,7 +627,9 @@ class ExtendService : Service(), BubbleController.Host {
             if (channelCreated) return
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, ctx.getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(
+                    CHANNEL, ctx.getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW
+                ).apply {
                     setSound(null, null)
                     setShowBadge(false)
                 }

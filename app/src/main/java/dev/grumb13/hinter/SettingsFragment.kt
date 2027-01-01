@@ -12,21 +12,33 @@ class SettingsFragment : SettingsPageFragment() {
     override fun buildRows() {
         val brand = PhoneTips.brandOf(Build.MANUFACTURER)
         val screen = addSection(getString(R.string.settings_section_screen))
-        switch(screen, getString(R.string.look_shift), getString(R.string.look_shift_desc), look.shift) { look.copy(shift = it) }
+        switch(screen, getString(R.string.look_shift), getString(R.string.look_shift_desc), look.shift) {
+            look.copy(shift = it)
+        }
         linkRow(addSection(), R.drawable.rounded_short_text_24, getString(R.string.main_logs)) {
             startActivity(Intent(requireContext(), LogsActivity::class.java))
         }
         val trouble = addSection(getString(R.string.main_troubleshoot_title))
         // Read when the panel next shows an app.
-        switchRow(trouble, getString(R.string.main_measure_hitches), getString(R.string.main_measure_hitches_desc), prefs.measureHitches) {
+        switchRow(
+            trouble,
+            RowText(getString(R.string.main_measure_hitches), getString(R.string.main_measure_hitches_desc)),
+            prefs.measureHitches
+        ) {
             prefs.measureHitches = it
         }
-        switchRow(trouble, getString(R.string.main_log_tap_positions), getString(R.string.main_log_tap_positions_desc), prefs.logTapPositions) {
+        switchRow(
+            trouble,
+            RowText(getString(R.string.main_log_tap_positions), getString(R.string.main_log_tap_positions_desc)),
+            prefs.logTapPositions
+        ) {
             prefs.logTapPositions = it
             ExtendService.instance?.controller?.onTapPositionLoggingChanged(it)
         }
 
-        val tips = addSection(if (brand != null) getString(R.string.tips_title_brand, brand.label) else getString(R.string.tips_title))
+        val tips = addSection(
+            if (brand != null) getString(R.string.tips_title_brand, brand.label) else getString(R.string.tips_title)
+        )
         note(tips, getString(
             R.string.tips_body,
             PhoneTips.tips(brand).joinToString("\n") { getString(R.string.tips_bullet, getString(it)) },

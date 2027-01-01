@@ -61,13 +61,18 @@ object StaleRootProcessCleanup {
         val myPid = Process.myPid()
         val selfName = normalizeCmdline(readCmdline(File("/proc/self/cmdline")))
             .ifEmpty { packageName?.let { "$it$ROOT_PROCESS_SUFFIX" }.orEmpty() }
+        val procDir = File("/proc")
         val report = cleanupSiblings(
             myPid = myPid,
             myProcessName = selfName,
-            procDir = File("/proc"),
-            sendSignal = { pid, sig -> Os.kill(pid, sig) },
-            termSignal = OsConstants.SIGTERM,
-            killSignal = OsConstants.SIGKILL
+            procDir = procDir,
+            control = TerminateControl(
+                sendSignal = { pid, sig -> Os.kill(pid, sig) },
+                isAlive = { pid -> File(procDir, pid.toString()).exists() },
+                termSignal = OsConstants.SIGTERM,
+                killSignal = OsConstants.SIGKILL,
+                sleep = Thread::sleep
+            )
         )
         if (report.isNotEmpty()) {
             Log.i(TAG, "$selfName (pid=$myPid): $report")
@@ -75,16 +80,21 @@ object StaleRootProcessCleanup {
         return report
     }
 
+    /** Signal/liveness/sleep hooks and signal numbers for one sibling cleanup. */
+    internal class TerminateControl(
+        val sendSignal: (pid: Int, signal: Int) -> Unit,
+        val isAlive: (pid: Int) -> Boolean,
+        val termSignal: Int = 15,
+        val killSignal: Int = 9,
+        val sleep: (Long) -> Unit = Thread::sleep
+    )
+
     /** Testable core routine with injectable `/proc` scan, signal sender, liveness check, and sleep. */
     internal fun cleanupSiblings(
         myPid: Int,
         myProcessName: String,
         procDir: File = File("/proc"),
-        sendSignal: (pid: Int, signal: Int) -> Unit,
-        termSignal: Int = 15,
-        killSignal: Int = 9,
-        isAlive: (pid: Int) -> Boolean = { pid -> File(procDir, pid.toString()).exists() },
-        sleep: (Long) -> Unit = Thread::sleep
+        control: TerminateControl
     ): String {
         val procEntries = procDir.listFiles()?.asSequence()?.mapNotNull { dir ->
             val pid = dir.name.toIntOrNull() ?: return@mapNotNull null
@@ -95,41 +105,30 @@ object StaleRootProcessCleanup {
         val stalePids = findSiblingRootPids(myPid, myProcessName, procEntries)
         if (stalePids.isEmpty()) return ""
 
-        return terminatePids(
-            stalePids = stalePids,
-            sendSignal = sendSignal,
-            termSignal = termSignal,
-            killSignal = killSignal,
-            isAlive = isAlive,
-            sleep = sleep
-        )
+        return terminatePids(stalePids, control)
     }
 
     internal fun terminatePids(
         stalePids: List<Int>,
-        sendSignal: (pid: Int, signal: Int) -> Unit,
-        termSignal: Int = 15,
-        killSignal: Int = 9,
-        isAlive: (pid: Int) -> Boolean,
-        sleep: (Long) -> Unit = Thread::sleep
+        control: TerminateControl
     ): String {
         if (stalePids.isEmpty()) return ""
         val remaining = stalePids.toMutableList()
         for (pid in remaining) {
             try {
-                sendSignal(pid, termSignal)
+                control.sendSignal(pid, control.termSignal)
             } catch (_: Throwable) {
             }
         }
-        waitForExit(remaining, TERM_WAIT_STEPS, isAlive, sleep)
+        waitForExit(remaining, TERM_WAIT_STEPS, control.isAlive, control.sleep)
         if (remaining.isNotEmpty()) {
             for (pid in remaining) {
                 try {
-                    sendSignal(pid, killSignal)
+                    control.sendSignal(pid, control.killSignal)
                 } catch (_: Throwable) {
                 }
             }
-            waitForExit(remaining, KILL_WAIT_STEPS, isAlive, sleep)
+            waitForExit(remaining, KILL_WAIT_STEPS, control.isAlive, control.sleep)
         }
         val terminated = stalePids.filter { it !in remaining }
         return buildString {

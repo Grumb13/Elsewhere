@@ -66,7 +66,12 @@ class SdkCompatibilityTest {
                 val decor = activity.window.decorView
                 assertEquals(Display.DEFAULT_DISPLAY, decor.display.displayId)
                 val initial = decor.hasWindowFocus()
-                Log.i("HinterProbe", "target=$target sw=${activity.resources.configuration.smallestScreenWidthDp} displays=${displays.displays.map { it.displayId }} initial=$initial elapsed=${SystemClock.elapsedRealtime() - started}")
+                Log.i(
+                    "HinterProbe",
+                    "target=$target sw=${activity.resources.configuration.smallestScreenWidthDp} " +
+                        "displays=${displays.displays.map { it.displayId }} initial=$initial " +
+                        "elapsed=${SystemClock.elapsedRealtime() - started}"
+                )
                 if (initial) focused.countDown() else decor.viewTreeObserver.addOnWindowFocusChangeListener {
                     if (it) {
                         Log.i("HinterProbe", "target=$target focus elapsed=${SystemClock.elapsedRealtime() - started}")

@@ -12,7 +12,8 @@ class PaletteContrastTest {
     }
 
     private fun luminance(argb: Int): Double =
-        0.2126 * channel((argb shr 16) and 0xFF) + 0.7152 * channel((argb shr 8) and 0xFF) + 0.0722 * channel(argb and 0xFF)
+        0.2126 * channel((argb shr 16) and 0xFF) + 0.7152 * channel((argb shr 8) and 0xFF) +
+            0.0722 * channel(argb and 0xFF)
 
     private fun contrast(a: Int, b: Int): Double {
         val la = luminance(a)
@@ -24,23 +25,23 @@ class PaletteContrastTest {
     fun everySwatchThemeReadsInLightAndDark() {
         val themes = LookTheme.entries.filter { it.swatch != null }
         assertTrue(themes.size == 9)
-        themes.forEach { t ->
-            listOf(true, false).forEach { night ->
-                val p = Palette.of(LookSettings(theme = t), night, null)
-                fun check(name: String, fg: Int, bg: Int, min: Double) {
-                    val r = contrast(fg, bg)
-                    assertTrue("${t.key} night=$night: $name is $r", r >= min)
-                }
-                listOf(p.bar, p.tile, p.dock).forEach { bg ->
-                    check("text", p.text, bg, 4.49)
-                    listOf(p.live, p.capped, p.asleep, p.stalled, p.close, p.accent).forEach { check("state", it, bg, 2.99) }
-                }
-                check("card text", p.cardText, p.card, 6.99)
-                check("muted card text", p.cardMuted, p.card, 4.49)
-                check("ink", p.ink, p.accent, 4.49)
-                assertTrue(night == (luminance(p.bar) < 0.18))
-            }
+        for (theme in themes) for (night in listOf(true, false)) assertReads(theme, night)
+    }
+
+    private fun assertReads(theme: LookTheme, night: Boolean) {
+        val p = Palette.of(LookSettings(theme = theme), night, null)
+        fun check(name: String, fg: Int, bg: Int, min: Double) {
+            val r = contrast(fg, bg)
+            assertTrue("${theme.key} night=$night: $name is $r", r >= min)
         }
+        listOf(p.bar, p.tile, p.dock).forEach { bg ->
+            check("text", p.text, bg, 4.49)
+            listOf(p.live, p.capped, p.asleep, p.stalled, p.close, p.accent).forEach { check("state", it, bg, 2.99) }
+        }
+        check("card text", p.cardText, p.card, 6.99)
+        check("muted card text", p.cardMuted, p.card, 4.49)
+        check("ink", p.ink, p.accent, 4.49)
+        assertTrue(night == (luminance(p.bar) < 0.18))
     }
 
     @Test

@@ -19,6 +19,8 @@ import androidx.core.graphics.createBitmap
 import dev.grumb13.hinter.MainActivity
 import dev.grumb13.hinter.R
 
+private const val ICON_DP = 48
+
 /**
  * Lab 8: one quiet, ongoing notification per app that anti-sleep keeps
  * awake, with the app's own icon. Island apps that mirror notifications
@@ -35,7 +37,9 @@ class AwakeNotifier(private val ctx: Context) {
     /** Whether Android lets this app post notifications (runtime perm on API 33+ and channel enabled). */
     val allowed: Boolean get() = try {
         val permOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(
+                ctx, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
         permOk && nm?.areNotificationsEnabled() == true
     } catch (_: Exception) {
         false
@@ -76,7 +80,9 @@ class AwakeNotifier(private val ctx: Context) {
         // Default importance (a status bar icon, which island apps pick up),
         // but no sound or vibration: it only says what is going on.
         m.createNotificationChannel(
-            NotificationChannel(CHANNEL, ctx.getString(R.string.awake_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(
+                CHANNEL, ctx.getString(R.string.awake_channel), NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -104,19 +110,21 @@ class AwakeNotifier(private val ctx: Context) {
         return b.build()
     }
 
-    private fun bitmapOf(d: Drawable?): Bitmap? {
-        if (d == null) return null
-        if (d is BitmapDrawable && d.bitmap != null) return d.bitmap
-        val size = (48 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-        return try {
-            val bmp = createBitmap(size, size)
-            val c = Canvas(bmp)
-            val copy = d.constantState?.newDrawable()?.mutate() ?: d
-            copy.setBounds(0, 0, size, size)
-            copy.draw(c)
-            bmp
-        } catch (_: Exception) {
-            null
+    private fun bitmapOf(d: Drawable?): Bitmap? = when {
+        d == null -> null
+        d is BitmapDrawable && d.bitmap != null -> d.bitmap
+        else -> {
+            val size = (ICON_DP * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            try {
+                val bmp = createBitmap(size, size)
+                val c = Canvas(bmp)
+                val copy = d.constantState?.newDrawable()?.mutate() ?: d
+                copy.setBounds(0, 0, size, size)
+                copy.draw(c)
+                bmp
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 

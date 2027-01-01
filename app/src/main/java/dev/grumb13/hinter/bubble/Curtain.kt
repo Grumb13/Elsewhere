@@ -85,12 +85,12 @@ object Curtain {
             s.timeout = timeout
             main.postDelayed(timeout, MAX_LIFE_MS)
             null
-        } catch (e: Exception) {
+        } catch (expected: Exception) {
             s.timeout?.let { main.removeCallbacks(it) }
             s.timeout = null
             session = null
             picture.recycle()
-            "${e.javaClass.simpleName}: ${e.message}"
+            "${expected.javaClass.simpleName}: ${expected.message}"
         }
     }
 
@@ -121,10 +121,11 @@ object Curtain {
 
     /** The curtain's picture for [a], or null when [a] must go at once (no curtain wanted any more). */
     internal fun attach(a: CurtainActivity): Bitmap? {
-        val s = session ?: return null
-        if (s.closing || s.activity != null) return null
-        s.activity = a
-        return s.picture
+        val s = session
+        return if (s == null || s.closing || s.activity != null) null else {
+            s.activity = a
+            s.picture
+        }
     }
 
     internal fun shown(a: CurtainActivity, how: String) {
@@ -160,7 +161,8 @@ object Curtain {
 
     /** Log line for a close request: close-request time, not when the curtain ended. */
     internal fun closeRequestLine(why: String, ms: Long, fromTimeout: Boolean): String =
-        if (fromTimeout) "curtain: timeout close requested at $ms ms after opening (waiting for lifecycle callback; $why)"
+        if (fromTimeout) "curtain: timeout close requested at $ms ms after opening (waiting for lifecycle callback; " +
+            "$why)"
         else "curtain: close requested at $ms ms after opening ($why; waiting for lifecycle callback)"
 
     /**
@@ -188,7 +190,7 @@ class CurtainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 34) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
         }
@@ -199,7 +201,7 @@ class CurtainActivity : Activity() {
         }
         picture = p
         window.setBackgroundDrawable(Color.BLACK.toDrawable())
-        if (Build.VERSION.SDK_INT >= 30) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }

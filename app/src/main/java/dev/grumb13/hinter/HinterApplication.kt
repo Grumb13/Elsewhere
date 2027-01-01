@@ -25,8 +25,8 @@ class HinterApplication : Application() {
 internal fun tryHiddenApiSetup(setup: () -> Boolean, warn: (String) -> Unit) {
     val accepted = try {
         setup()
-    } catch (e: Exception) {
-        return warn(e.javaClass.simpleName)
+    } catch (expected: Exception) {
+        return warn(expected.javaClass.simpleName)
     } catch (e: LinkageError) {
         return warn(e.javaClass.simpleName)
     }

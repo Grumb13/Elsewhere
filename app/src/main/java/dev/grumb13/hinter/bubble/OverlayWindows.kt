@@ -15,6 +15,9 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.roundToInt
 
+private const val FALLBACK_TOP_INSET_DP = 32
+private const val FALLBACK_BOTTOM_INSET_DP = 48
+
 /** Shared helpers for the bubble's overlay windows. */
 internal object OverlayWindows {
 
@@ -81,7 +84,7 @@ internal object OverlayWindows {
             )
             Rect(i.left, i.top, i.right, i.bottom)
         } else {
-            Rect(0, ctx.dp(32), 0, ctx.dp(48))
+            Rect(0, ctx.dp(FALLBACK_TOP_INSET_DP), 0, ctx.dp(FALLBACK_BOTTOM_INSET_DP))
         }
     }
 
@@ -92,8 +95,8 @@ internal object OverlayWindows {
             wm.addView(view, params)
             synchronized(added) { added.add(view) }
             null
-        } catch (e: Exception) {
-            "${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            "${expected.javaClass.simpleName}: ${expected.message}"
         }
     }
 
@@ -103,8 +106,8 @@ internal object OverlayWindows {
         return try {
             if (wasAdded || view.isAttachedToWindow) wm.removeView(view)
             null
-        } catch (e: Exception) {
-            val why = "${e.javaClass.simpleName}: ${e.message}"
+        } catch (expected: Exception) {
+            val why = "${expected.javaClass.simpleName}: ${expected.message}"
             Log.w("OverlayWindows", "removing a window failed: $why")
             why
         }

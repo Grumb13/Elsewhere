@@ -71,15 +71,27 @@ class LookSettingsTest {
         )
         assertEquals(
             RingLabel.NONE,
-            LookRules.label(RingState(RingKind.SHOWN, 1f, null, awake = false), LookSettings(showFps = true, names = false), "Calculator")
+            LookRules.label(
+                RingState(RingKind.SHOWN, 1f, null, awake = false),
+                LookSettings(showFps = true, names = false),
+                "Calculator"
+            )
         )
         assertEquals(
             RingLabel.STUCK,
-            LookRules.label(RingState(RingKind.STALLED, 0f, 0, awake = false), LookSettings(showFps = false, names = true), "Calculator")
+            LookRules.label(
+                RingState(RingKind.STALLED, 0f, 0, awake = false),
+                LookSettings(showFps = false, names = true),
+                "Calculator"
+            )
         )
         assertEquals(
             RingLabel.ASLEEP,
-            LookRules.label(RingState(RingKind.ASLEEP, 0f, null, awake = false), LookSettings(showFps = false, names = true), "Calculator")
+            LookRules.label(
+                RingState(RingKind.ASLEEP, 0f, null, awake = false),
+                LookSettings(showFps = false, names = true),
+                "Calculator"
+            )
         )
     }
 
@@ -178,7 +190,9 @@ class LookSettingsTest {
             sys = null
         )
         assertEquals(customAccent, onlyAccentChanged.accent)
-        assertEquals("changing sidebar accent must not override frame default", defaultGraphite.frame, onlyAccentChanged.frame)
+        assertEquals(
+            "changing sidebar accent must not override frame default", defaultGraphite.frame, onlyAccentChanged.frame
+        )
 
         val customFrame = 0xFF42A879.toInt()
         val onlyFrameChanged = Palette.of(
@@ -193,9 +207,18 @@ class LookSettingsTest {
     @Test
     fun handleLongPressDefaultsToMoveRoundTripsAndRespectsLock() {
         assertEquals(HandleLongPress.MOVE, LookSettings().longPress)
-        assertEquals(HandleLongPress.MOVE, LookRules.effectiveLongPress(LookSettings(lock = false, longPress = HandleLongPress.MOVE)))
-        assertEquals(HandleLongPress.OFF, LookRules.effectiveLongPress(LookSettings(lock = true, longPress = HandleLongPress.MOVE)))
-        assertEquals(HandleLongPress.OPEN, LookRules.effectiveLongPress(LookSettings(lock = true, longPress = HandleLongPress.OPEN)))
+        assertEquals(
+            HandleLongPress.MOVE,
+            LookRules.effectiveLongPress(LookSettings(lock = false, longPress = HandleLongPress.MOVE))
+        )
+        assertEquals(
+            HandleLongPress.OFF,
+            LookRules.effectiveLongPress(LookSettings(lock = true, longPress = HandleLongPress.MOVE))
+        )
+        assertEquals(
+            HandleLongPress.OPEN,
+            LookRules.effectiveLongPress(LookSettings(lock = true, longPress = HandleLongPress.OPEN))
+        )
 
         val restored = LookSettings.fromMap(LookSettings(longPress = HandleLongPress.OPEN).toMap())
         assertEquals(HandleLongPress.OPEN, restored.longPress)
@@ -203,8 +226,10 @@ class LookSettingsTest {
 
     @Test
     fun eachPageResetsOnlyItsOwnSettings() {
-        val s = LookSettings(theme = LookTheme.BERRY, handleLenDp = 90, dim = false, shift = false,
-            lock = true, longPress = HandleLongPress.OPEN, gripDp = 12, haptics = true, outside = Outside.entries.last())
+        val s = LookSettings(
+            theme = LookTheme.BERRY, handleLenDp = 90, dim = false, shift = false, lock = true,
+            longPress = HandleLongPress.OPEN, gripDp = 12, haptics = true, outside = Outside.entries.last()
+        )
         val behaviorBack = s.behaviorReset()
         assertEquals(LookSettings(shift = false), s.appearanceReset().behaviorReset())
         assertEquals(LookTheme.BERRY, behaviorBack.theme)

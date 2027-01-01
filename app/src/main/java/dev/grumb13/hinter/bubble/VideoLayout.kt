@@ -8,8 +8,9 @@ internal data class VideoLayout(val width: Int, val height: Int, val turned: Boo
     companion object {
         fun fit(spec: DisplaySpec, maxW: Int, maxH: Int, rotate: Boolean): VideoLayout {
             val turn = rotate && spec.isLandscape && maxH > maxW
-            val rect = if (turn) ContentFit.fit(0, 0, maxW, maxH, spec.height, spec.width)
-                else ContentFit.fit(0, 0, maxW, maxH, spec.width, spec.height)
+            val area = ContentRect(0, 0, maxW, maxH)
+            val rect = if (turn) ContentFit.fit(area, spec.height, spec.width)
+                else ContentFit.fit(area, spec.width, spec.height)
             return VideoLayout(rect.width, rect.height, turn)
         }
     }

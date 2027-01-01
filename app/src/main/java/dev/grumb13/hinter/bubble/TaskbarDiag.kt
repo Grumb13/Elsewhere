@@ -68,38 +68,43 @@ object TaskbarDiag {
 
     fun parse(section: String): State {
         val lines = section.lines()
-        var sourceVisible: Boolean? = null
-        var navState: String? = null
-        var control: String? = null
-        var focus: String? = null
-        var top: String? = null
-        var behavior: String? = null
-        var keyboard: Boolean? = null
+        val sourceVisible = firstFlag(lines, navSource)
+        val navState = firstValue(lines, "nav: ") { it.removePrefix("nav: ").removePrefix("WINDOW_STATE_").trim() }
+        val focus = firstValue(lines, "mCurrentFocus=") { shortName(it.removePrefix("mCurrentFocus=")) }
+        val top = firstValue(lines, "mTopFullscreenOpaqueWindowState=") {
+            shortName(it.removePrefix("mTopFullscreenOpaqueWindowState="))
+        }
+        val behavior = firstValue(lines, "mLastBehavior=") { it.removePrefix("mLastBehavior=").trim() }
+        val keyboard = firstFlag(lines, imeShowing)
         val forced = ArrayList<String>()
+        var control: String? = null
         var inNavProvider = false
         for (raw in lines) {
             val line = raw.trim()
             if (line.startsWith("mSource=")) inNavProvider = navSource.containsMatchIn(line)
             else if (line == "InsetsSourceProvider" || line == "ImeInsetsSourceProvider") inNavProvider = false
-            if (sourceVisible == null) navSource.find(line)?.let { sourceVisible = it.groupValues[1] == "true" }
             if (inNavProvider && control == null && line.startsWith("mControlTarget=")) {
                 control = shortName(line.removePrefix("mControlTarget="))
             }
-            when {
-                line.startsWith("nav: ") && navState == null ->
-                    navState = line.removePrefix("nav: ").removePrefix("WINDOW_STATE_").trim()
-                line.startsWith("mCurrentFocus=") && focus == null ->
-                    focus = shortName(line.removePrefix("mCurrentFocus="))
-                line.startsWith("mTopFullscreenOpaqueWindowState=") && top == null ->
-                    top = shortName(line.removePrefix("mTopFullscreenOpaqueWindowState="))
-                line.startsWith("mLastBehavior=") && behavior == null ->
-                    behavior = line.removePrefix("mLastBehavior=").trim()
-            }
-            if (keyboard == null) imeShowing.find(line)?.let { keyboard = it.groupValues[1] == "true" }
             if (forcedPrefixes.any { line.startsWith(it) }) forced += line
             if (forceShowNav.containsMatchIn(line)) forced += "mForceShowNavigationBarEnabled=true"
         }
         return State(sourceVisible, navState, control, focus, top, behavior, keyboard, forced)
+    }
+
+    private fun firstValue(lines: List<String>, prefix: String, pick: (String) -> String): String? {
+        for (raw in lines) {
+            val line = raw.trim()
+            if (line.startsWith(prefix)) return pick(line)
+        }
+        return null
+    }
+
+    private fun firstFlag(lines: List<String>, regex: Regex): Boolean? {
+        for (raw in lines) {
+            regex.find(raw.trim())?.let { return it.groupValues[1] == "true" }
+        }
+        return null
     }
 
     /**
@@ -131,19 +136,22 @@ object TaskbarDiag {
     fun shortName(raw: String): String {
         val t = raw.trim()
         if (t.isEmpty() || t == "null") return "none"
-        windowName.find(t)?.let { m ->
-            val name = m.groupValues[1]
-            val slash = name.indexOf('/')
-            if (slash <= 0) return name
-            val pkg = name.substring(0, slash)
-            val activity = name.substring(slash + 1)
-            return if (activity.startsWith("$pkg.")) "$pkg/${activity.removePrefix(pkg)}" else name
-        }
-        return t.substringBefore('@').substringBefore('{').substringAfterLast('.').ifEmpty { t }
+        val match = windowName.find(t)
+        return if (match != null) windowNameShort(match.groupValues[1])
+        else t.substringBefore('@').substringBefore('{').substringAfterLast('.').ifEmpty { t }
+    }
+
+    private fun windowNameShort(name: String): String {
+        val slash = name.indexOf('/')
+        if (slash <= 0) return name
+        val pkg = name.substring(0, slash)
+        val activity = name.substring(slash + 1)
+        return if (activity.startsWith("$pkg.")) "$pkg/${activity.removePrefix(pkg)}" else name
     }
 
     private val activityDisplay = Regex("""^Display #(\d+)\b""")
-    private val taskLine = Regex("""^(\s*)\* Task\{\w+ #(\d+) type=(\S+)(?: A=\d+:(\S+))?.*?\bvisible=(true|false).*?\bmode=(\S+)""")
+    private val taskLine =
+        Regex("""^(\s*)\* Task\{\w+ #(\d+) type=(\S+)(?: A=\d+:(\S+))?.*?\bvisible=(true|false).*?\bmode=(\S+)""")
 
     /** Root tasks of [displayId] from `dumpsys activity activities`, top first, with their windowing mode. */
     fun tasks(activityDump: String, displayId: Int): List<String> {
@@ -151,12 +159,20 @@ object TaskbarDiag {
         var inside = false
         for (line in activityDump.lineSequence()) {
             activityDisplay.find(line)?.let { inside = it.groupValues[1].toIntOrNull() == displayId }
-            if (!inside) continue
-            val m = taskLine.find(line) ?: continue
-            val (indent, id, type, pkg, visible, mode) = m.destructured
-            found += indent.length to "#$id ${pkg.ifEmpty { "?" }} ($type, $mode, visible=$visible)"
+            if (inside) taskLine.find(line)?.let { found += it.groupValues[1].length to taskText(it.groupValues) }
         }
         val rootIndent = found.minOfOrNull { it.first } ?: return emptyList()
         return found.filter { it.first == rootIndent }.map { it.second }
     }
+
+    private fun taskText(groups: List<String>): String {
+        val pkg = groups[PACKAGE_GROUP].ifEmpty { "?" }
+        return "#${groups[2]} $pkg (${groups[TYPE_GROUP]}, ${groups[MODE_GROUP]}, visible=${groups[VISIBLE_GROUP]})"
+    }
+
+    // The groups of [taskLine] after the indent and the id.
+    private const val TYPE_GROUP = 3
+    private const val PACKAGE_GROUP = 4
+    private const val VISIBLE_GROUP = 5
+    private const val MODE_GROUP = 6
 }

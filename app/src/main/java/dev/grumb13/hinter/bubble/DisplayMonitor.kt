@@ -18,6 +18,10 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+private const val ANSWER_CHARS = 160
+private const val MS_PER_SECOND = 1000
+private const val HEADROOM_AHEAD_S = 10
+
 /**
  * Monitors the main and bubble virtual displays: tracks ON/OFF state changes,
  * wakes bubble displays turned off by Android, diagnoses black/stalled panels,
@@ -79,13 +83,20 @@ internal class DisplayMonitor(
     }
 
     private val afterUnlock = Runnable {
-        if (isShutDown() || !isRunning() || stateOf(Display.DEFAULT_DISPLAY) != Display.STATE_ON || isLocked()) return@Runnable
+        if (!canWakeAfterUnlock()) return@Runnable
         wakeOffDisplays("the phone was unlocked")
         onEnsureHandle("the unlock")
     }
 
+    private fun canWakeAfterUnlock(): Boolean = when {
+        isShutDown() -> false
+        !isRunning() -> false
+        stateOf(Display.DEFAULT_DISPLAY) != Display.STATE_ON -> false
+        else -> !isLocked()
+    }
+
     private val displayWatch = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayAdded(displayId: Int) = Unit
 
         override fun onDisplayRemoved(displayId: Int) {
             displayStates.remove(displayId)
@@ -95,25 +106,35 @@ internal class DisplayMonitor(
 
         override fun onDisplayChanged(displayId: Int) {
             if (displayId == Display.DEFAULT_DISPLAY) return onMainDisplayChanged()
-            val key = keyOfDisplay(displayId) ?: return
-            val state = stateOf(displayId) ?: return
-            val before = displayStates.put(displayId, state)
-            if (before == null || before == state) return
-            log("bubble display $displayId ($key): ${DisplayDiag.stateName(before)} -> ${DisplayDiag.stateName(state)}")
-            onRefreshRings()
-            if (state == Display.STATE_OFF) main.postDelayed({
-                if (keyOfDisplay(displayId) == key && stateOf(displayId) == Display.STATE_OFF) {
-                    diagnoseDisplay(key, displayId, "turned off")
-                    when (BubbleWake.autoWake(stateOf(Display.DEFAULT_DISPLAY), isLocked(), isAwake(key))) {
-                        BubbleWake.AutoWake.PHONE_IN_USE ->
-                            wakeDisplay(key, displayId, "it turned off while the phone is in use", auto = true)
-                        BubbleWake.AutoWake.ANTI_SLEEP ->
-                            wakeDisplay(key, displayId, "anti-sleep is on and the wake lock did not hold it", auto = true)
-                        BubbleWake.AutoWake.WAIT_FOR_UNLOCK -> {}
-                    }
-                }
-            }, OFF_DIAG_DELAY_MS)
+            onBubbleDisplayChanged(displayId)
         }
+    }
+
+    private fun onBubbleDisplayChanged(displayId: Int) {
+        val key = keyOfDisplay(displayId) ?: return
+        updateBubbleDisplayState(displayId, key)
+    }
+
+    private fun updateBubbleDisplayState(displayId: Int, key: String) {
+        val state = stateOf(displayId) ?: return
+        val before = displayStates.put(displayId, state)
+        if (before == null || before == state) return
+        log("bubble display $displayId ($key): ${DisplayDiag.stateName(before)} -> ${DisplayDiag.stateName(state)}")
+        onRefreshRings()
+        if (state == Display.STATE_OFF) main.postDelayed({
+            if (keyOfDisplay(displayId) == key && stateOf(displayId) == Display.STATE_OFF) {
+                diagnoseDisplay(key, displayId, "turned off")
+                when (BubbleWake.autoWake(stateOf(Display.DEFAULT_DISPLAY), isLocked(), isAwake(key))) {
+                    BubbleWake.AutoWake.PHONE_IN_USE ->
+                        wakeDisplay(key, displayId, "it turned off while the phone is in use", auto = true)
+                    BubbleWake.AutoWake.ANTI_SLEEP ->
+                        wakeDisplay(
+                            key, displayId, "anti-sleep is on and the wake lock did not hold it", auto = true
+                        )
+                    BubbleWake.AutoWake.WAIT_FOR_UNLOCK -> {}
+                }
+            }
+        }, OFF_DIAG_DELAY_MS)
     }
 
     /**
@@ -128,7 +149,7 @@ internal class DisplayMonitor(
         phoneOff = BubbleWake.needsWake(mainState)
         val onMain = Executor { r -> main.post(r) }
         displayWatchOn = try {
-            if (Build.VERSION.SDK_INT >= 36) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
                 dm.registerDisplayListener(
                     onMain,
                     DisplayManager.EVENT_TYPE_DISPLAY_ADDED or DisplayManager.EVENT_TYPE_DISPLAY_CHANGED or
@@ -139,8 +160,8 @@ internal class DisplayMonitor(
                 dm.registerDisplayListener(displayWatch, main)
             }
             true
-        } catch (e: Throwable) {
-            log("display state watch: ${e.javaClass.simpleName}: ${e.message} - plain listener instead")
+        } catch (expected: Throwable) {
+            log("display state watch: ${expected.javaClass.simpleName}: ${expected.message} - plain listener instead")
             try {
                 dm.registerDisplayListener(displayWatch, main)
                 true
@@ -252,10 +273,11 @@ internal class DisplayMonitor(
 
     fun allDisplays(): String = try {
         displayManager?.displays?.joinToString { d ->
-            "${d.displayId}${if (d.displayId == Display.DEFAULT_DISPLAY) "" else " " + d.name} ${DisplayDiag.stateName(d.state)}"
+            "${d.displayId}${if (d.displayId == Display.DEFAULT_DISPLAY) "" else " " + d.name} " +
+                "${DisplayDiag.stateName(d.state)}"
         } ?: "?"
-    } catch (e: Exception) {
-        "? (${e.javaClass.simpleName})"
+    } catch (expected: Exception) {
+        "? (${expected.javaClass.simpleName})"
     }
 
     fun logDisplayGroup(key: String, id: Int) {
@@ -268,36 +290,66 @@ internal class DisplayMonitor(
         }
     }
 
+    /** One display diagnosis line's inputs, taken when the diagnosis starts. */
+    private class DiagInput(
+        val key: String, val id: Int, val why: String,
+        val appState: String, val surface: String, val displays: String
+    )
+
+    /** The result of one wake command, for the delayed log line. */
+    private class WakeReport(
+        val key: String, val id: Int, val why: String,
+        val beforeName: String, val out: String?, val ms: Long
+    )
+
     fun diagnoseDisplay(key: String, id: Int, why: String) {
         if (diagsLogged >= MAX_DISPLAY_DIAGS) return
         diagsLogged++
         val appState = stateOf(id)?.let { DisplayDiag.stateName(it) } ?: "not visible to the app"
-        val surface = if (shownKey() != key) "parked" else panelSurface()?.let { if (it.isValid) "valid" else "INVALID" } ?: "none"
+        val surface = if (shownKey() != key) "parked"
+            else panelSurface()?.let { if (it.isValid) "valid" else "INVALID" } ?: "none"
         val displays = allDisplays()
         try {
             diagIo.execute {
-                val win = shellOrNull("/system/bin/dumpsys window displays")
-                val disp = shellOrNull("/system/bin/dumpsys display")
-                val pow = shellOrNull("/system/bin/dumpsys power")
-                val act = shellOrNull("/system/bin/dumpsys activity activities")
-                val info = disp?.let { DisplayDiag.display(it, id) }
-                val line = buildString {
-                    append("display $id ($key) $why: app sees $appState, panel surface $surface")
-                    append("; wm: ").append(win?.let { DisplayDiag.sleep(it, id) } ?: "dumpsys window unavailable")
-                    append("; dm: ").append(info?.text(id) ?: if (disp == null) "dumpsys display unavailable" else "not in dumpsys display")
-                    append("; power: ").append(pow?.let { DisplayDiag.power(it, info?.groupId) } ?: "dumpsys power unavailable")
-                    if (act == null) {
-                        append("; activities unavailable")
-                    } else {
-                        append("; resumed there: ${DisplayDiag.resumed(act, id) ?: "none"}")
-                        append("; tasks there: ${MainScreenOrder.rootTasks(act, id).ifEmpty { listOf("none") }.joinToString()}")
-                    }
-                    append("; displays: $displays")
-                }
-                main.post { log(line) }
+                logDisplayDiag(DiagInput(key, id, why, appState, surface, displays))
             }
         } catch (_: Exception) {
         }
+    }
+
+    private fun logDisplayDiag(diag: DiagInput) {
+        val key = diag.key
+        val id = diag.id
+        val why = diag.why
+        val appState = diag.appState
+        val surface = diag.surface
+        val displays = diag.displays
+        val win = shellOrNull("/system/bin/dumpsys window displays")
+        val disp = shellOrNull("/system/bin/dumpsys display")
+        val pow = shellOrNull("/system/bin/dumpsys power")
+        val act = shellOrNull("/system/bin/dumpsys activity activities")
+        val info = disp?.let { DisplayDiag.display(it, id) }
+        val line = buildString {
+            append("display $id ($key) $why: app sees $appState, panel surface $surface")
+            append("; wm: ").append(win?.let { DisplayDiag.sleep(it, id) } ?: "dumpsys window unavailable")
+            append("; dm: ").append(
+                info?.text(id) ?: if (disp == null) "dumpsys display unavailable" else "not in dumpsys display"
+            )
+            append("; power: ").append(
+                pow?.let { DisplayDiag.power(it, info?.groupId) } ?: "dumpsys power unavailable"
+            )
+            if (act == null) {
+                append("; activities unavailable")
+            } else {
+                append("; resumed there: ${DisplayDiag.resumed(act, id) ?: "none"}")
+                append(
+                    "; tasks there: " +
+                        "${MainScreenOrder.rootTasks(act, id).ifEmpty { listOf("none") }.joinToString()}"
+                )
+            }
+            append("; displays: $displays")
+        }
+        main.post { log(line) }
     }
 
     fun wakeOffDisplays(why: String, onlyAwake: Boolean = false) {
@@ -316,28 +368,36 @@ internal class DisplayMonitor(
             return
         }
         try {
-            wakeIo.execute {
-                val t0 = SystemClock.uptimeMillis()
-                // A wake request may have sat behind other work since the unlock.
-                if (!isAwake(key) && (stateOf(Display.DEFAULT_DISPLAY) != Display.STATE_ON || isLocked())) {
-                    return@execute
-                }
-                val out = shellOrNull(BubbleWake.command(id))
-                val ms = SystemClock.uptimeMillis() - t0
-                main.postDelayed({
-                    if (core()?.virtualDisplayIds?.get(key) != id) return@postDelayed
-                    val after = stateOf(id)?.let { DisplayDiag.stateName(it) } ?: "not visible to the app"
-                    val said = when {
-                        out == null -> "; the command did not run"
-                        out.isNotBlank() -> "; it said: ${out.trim().take(160)}"
-                        else -> ""
-                    }
-                    log("bubble display $id ($key) woken ($why): $beforeName -> $after " +
-                        "$WAKE_CHECK_MS ms after the command (it took $ms ms)$said")
-                }, WAKE_CHECK_MS)
-            }
+            wakeIo.execute { runWake(key, id, why, beforeName) }
         } catch (_: Exception) {
         }
+    }
+
+    private fun runWake(key: String, id: Int, why: String, beforeName: String) {
+        val t0 = SystemClock.uptimeMillis()
+        // A wake request may have sat behind other work since the unlock.
+        if (!isAwake(key) && (stateOf(Display.DEFAULT_DISPLAY) != Display.STATE_ON || isLocked())) return
+        val out = shellOrNull(BubbleWake.command(id))
+        val ms = SystemClock.uptimeMillis() - t0
+        main.postDelayed({ logWakeResult(WakeReport(key, id, why, beforeName, out, ms)) }, WAKE_CHECK_MS)
+    }
+
+    private fun logWakeResult(report: WakeReport) {
+        val key = report.key
+        val id = report.id
+        val why = report.why
+        val beforeName = report.beforeName
+        val out = report.out
+        val ms = report.ms
+        if (core()?.virtualDisplayIds?.get(key) != id) return
+        val after = stateOf(id)?.let { DisplayDiag.stateName(it) } ?: "not visible to the app"
+        val said = when {
+            out == null -> "; the command did not run"
+            out.isNotBlank() -> "; it said: ${out.trim().take(ANSWER_CHARS)}"
+            else -> ""
+        }
+        log("bubble display $id ($key) woken ($why): $beforeName -> $after " +
+            "$WAKE_CHECK_MS ms after the command (it took $ms ms)$said")
     }
 
     // ---- Stall watch & panel stats -----------------------------------------
@@ -345,12 +405,15 @@ internal class DisplayMonitor(
     fun watchStall(s: BubbleSession, id: Int?, state: Int?, rate: Pair<Double, Long>?, now: Long) {
         if (id == null) return
         val verdict = stallWatch.look(
-            s.pkg, rate?.first, rate?.second ?: 0L, state == Display.STATE_ON, isGame(s.pkg), now
+            s.pkg, DrawSample(rate?.first, rate?.second ?: 0L), state == Display.STATE_ON, isGame(s.pkg), now
         )
         when (verdict) {
             StallWatch.Verdict.STALLED_NOW -> onStalled(s, id, rate?.first, now)
             StallWatch.Verdict.RECOVERED ->
-                log("${s.pkg} draws again (${String.format(Locale.ROOT, "%.1f", rate?.first ?: 0.0)} fps) - no longer stuck")
+                log(
+                    "${s.pkg} draws again (${String.format(Locale.ROOT, "%.1f", rate?.first ?: 0.0)} fps) - no " +
+                        "longer stuck"
+                )
             else -> {}
         }
     }
@@ -360,7 +423,7 @@ internal class DisplayMonitor(
     fun forgetStall(pkg: String) = stallWatch.forget(pkg)
 
     private fun onStalled(s: BubbleSession, id: Int, fps: Double?, now: Long) {
-        val secs = stallWatch.lowForMs(s.pkg, now) / 1000
+        val secs = stallWatch.lowForMs(s.pkg, now) / MS_PER_SECOND
         log(
             "${s.pkg} seems stuck: under ${StallWatch.LOW_FPS.toInt()} fps for $secs s with its display $id on " +
                 "(last look ${String.format(Locale.ROOT, "%.1f", fps ?: 0.0)} fps) - restart offered in the bar"
@@ -374,11 +437,16 @@ internal class DisplayMonitor(
         try {
             diagIo.execute {
                 val pid = StallProbe.pid(shellOrNull("/system/bin/pidof $pkg"))
-                val threads = pid?.let { StallProbe.threads(shellOrNull("/system/bin/ps -T -p $it -o TID,S,WCHAN,CMD"), it) }
+                val threads = pid?.let {
+                    StallProbe.threads(shellOrNull("/system/bin/ps -T -p $it -o TID,S,WCHAN,CMD"), it)
+                }
                     ?: "no process"
                 val proc = StallProbe.process(shellOrNull("/system/bin/dumpsys activity processes $pkg"))
-                val mode = shellOrNull("/system/bin/cmd game list-modes $pkg")?.trim()?.replace('\n', ' ')?.take(160)
-                main.post { log("$pkg stuck probe: pid ${pid ?: "?"}; $threads; process: $proc; game mode: ${mode ?: "?"}") }
+                val mode =
+                    shellOrNull("/system/bin/cmd game list-modes $pkg")?.trim()?.replace('\n', ' ')?.take(ANSWER_CHARS)
+                main.post {
+                    log("$pkg stuck probe: pid ${pid ?: "?"}; $threads; process: $proc; game mode: ${mode ?: "?"}")
+                }
             }
         } catch (_: Exception) {
         }
@@ -408,7 +476,8 @@ internal class DisplayMonitor(
         val thermal = pm?.currentThermalStatus ?: -1
         log(
             "panel $key: $summary; refresh start->end: screen ${formatHz(start?.screenHz)}->${formatHz(d0)}, " +
-                "bubble display ${formatHz(start?.displayHz)}->${formatHz(vd)}; battery saver $saver; thermal status $thermal" +
+                "bubble display ${formatHz(start?.displayHz)}->${formatHz(vd)}; battery saver $saver; thermal status " +
+                    "$thermal" +
                 "; thermal headroom ${thermalHeadroom(pm)}"
         )
     }
@@ -419,9 +488,9 @@ internal class DisplayMonitor(
      * it and answers NaN when asked too often or when the phone does not report it.
      */
     private fun thermalHeadroom(pm: PowerManager?): String {
-        if (pm == null || Build.VERSION.SDK_INT < 30) return "n/a"
+        if (pm == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "n/a"
         val h = try {
-            pm.getThermalHeadroom(10)
+            pm.getThermalHeadroom(HEADROOM_AHEAD_S)
         } catch (_: Exception) {
             Float.NaN
         }
@@ -455,8 +524,8 @@ internal class DisplayMonitor(
         try {
             pm.addThermalStatusListener({ r -> main.post(r) }, l)
             thermalListener = l
-        } catch (e: Exception) {
-            log("thermal watch not available: ${e.javaClass.simpleName}: ${e.message}")
+        } catch (expected: Exception) {
+            log("thermal watch not available: ${expected.javaClass.simpleName}: ${expected.message}")
         }
     }
 
@@ -515,10 +584,10 @@ internal class DisplayMonitor(
             0 -> "none"
             1 -> "light"
             2 -> "moderate"
-            3 -> "severe"
-            4 -> "critical"
-            5 -> "emergency"
-            6 -> "shutdown"
+            PowerManager.THERMAL_STATUS_SEVERE -> "severe"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
+            PowerManager.THERMAL_STATUS_EMERGENCY -> "emergency"
+            PowerManager.THERMAL_STATUS_SHUTDOWN -> "shutdown"
             else -> "unknown"
         }
 

@@ -15,6 +15,18 @@ import android.view.animation.OvershootInterpolator
 import dev.grumb13.hinter.R
 import kotlin.math.abs
 
+private const val WINDOW_PAD_Y_DP = 12
+private const val DEFAULT_CENTRE_FRACTION = 0.45f
+private const val DIM_FADE_MS = 400L
+private const val POP_SCALE = 1.8f
+private const val POP_SCALE_MS = 320L
+private const val POP_OVERSHOOT_TENSION = 2.2f
+private const val WAKE_FADE_MS = 150L
+private const val CLAMP_MARGIN_DP = 16
+private const val DRAG_SCALE = 1.35f
+private const val DRAG_SCALE_MS = 120L
+private const val RELEASE_SCALE_MS = 140L
+
 /**
  * Lab 8: the collapsed sidebar - a slim black handle in the screen edge
  * (notes §37) with one coloured stripe per app (its ring colour). Swipe inward
@@ -38,13 +50,15 @@ class SidebarHandleWindow(
     interface Listener {
         fun onHandleOpen()
 
-        /** The handle was dragged; [centreFraction] = its centre's height on the screen, 0..1, in [landscape] or not. */
+        /**
+         * The handle was dragged; [centreFraction] = its centre's height on the screen, 0..1, in [landscape] or not.
+         */
         fun onHandleMoved(centreFraction: Float, landscape: Boolean)
     }
 
     private val density = ctx.resources.displayMetrics.density
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-    private val padY = ctx.dp(12)
+    private val padY = ctx.dp(WINDOW_PAD_Y_DP)
 
     private var look = LookSettings()
     private var tabW = ctx.dp(look.handleThickDp)
@@ -66,7 +80,7 @@ class SidebarHandleWindow(
         }
 
     /** The handle's centre, as a part of the screen height (portrait). */
-    var centreFraction = 0.45f
+    var centreFraction = DEFAULT_CENTRE_FRACTION
 
     /** Lab 9: the same in landscape; NaN = as in portrait. */
     var centreLandscape = Float.NaN
@@ -82,9 +96,14 @@ class SidebarHandleWindow(
         OverlayWindows.params(winW, winH, focusable = false)
 
     private val dimNow = Runnable {
-        if (look.dim && isShowing && !dragging && downAt == null) {
-            view.animate().alpha(LookSettings.DIM_ALPHA).setDuration(look.anim.durationMillis(400L)).start()
+        if (shouldDim()) {
+            view.animate().alpha(LookSettings.DIM_ALPHA).setDuration(look.anim.durationMillis(DIM_FADE_MS)).start()
         }
+    }
+
+    private fun shouldDim(): Boolean {
+        val base = look.dim && isShowing
+        return base && !dragging && downAt == null
     }
 
     private var shiftStep = 0
@@ -142,10 +161,10 @@ class SidebarHandleWindow(
     private fun updateLayout() {
         try {
             wm.updateViewLayout(view, params)
-        } catch (e: Exception) {
+        } catch (expected: Exception) {
             if (!updateFailLogged) {
                 updateFailLogged = true
-                trace?.invoke("sidebar handle not updated: ${e.javaClass.simpleName}: ${e.message}")
+                trace?.invoke("sidebar handle not updated: ${expected.javaClass.simpleName}: ${expected.message}")
             }
         }
     }
@@ -203,8 +222,10 @@ class SidebarHandleWindow(
         view.animate().cancel()
         view.alpha = 1f
         view.pivotX = if (onRight) winW.toFloat() else 0f
-        view.scaleX = 1.8f
-        view.animate().scaleX(1f).setDuration(look.anim.durationMillis(320L)).setInterpolator(OvershootInterpolator(2.2f)).start()
+        view.scaleX = POP_SCALE
+        view.animate().scaleX(1f).setDuration(
+            look.anim.durationMillis(POP_SCALE_MS)
+        ).setInterpolator(OvershootInterpolator(POP_OVERSHOOT_TENSION)).start()
         wake()
     }
 
@@ -224,7 +245,7 @@ class SidebarHandleWindow(
     /** Lab 9: full strength again; dims after a while when that is on. */
     private fun wake() {
         view.removeCallbacks(dimNow)
-        if (view.alpha < 1f) view.animate().alpha(1f).setDuration(look.anim.durationMillis(150L)).start()
+        if (view.alpha < 1f) view.animate().alpha(1f).setDuration(look.anim.durationMillis(WAKE_FADE_MS)).start()
         if (look.dim) view.postDelayed(dimNow, LookSettings.DIM_AFTER_MS)
     }
 
@@ -239,7 +260,7 @@ class SidebarHandleWindow(
     }
 
     private fun clampY(y: Int, screenH: Int, insets: Rect = OverlayWindows.systemInsets(wm, ctx)): Int {
-        val margin = ctx.dp(16)
+        val margin = ctx.dp(CLAMP_MARGIN_DP)
         val top = insets.top + margin
         val bottom = screenH - insets.bottom - margin - winH
         return y.coerceIn(top, maxOf(top, bottom))
@@ -260,7 +281,7 @@ class SidebarHandleWindow(
                 dragging = true
                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 view.pivotX = if (onRight) winW.toFloat() else 0f
-                view.animate().scaleX(1.35f).setDuration(look.anim.durationMillis(120L)).start()
+                view.animate().scaleX(DRAG_SCALE).setDuration(look.anim.durationMillis(DRAG_SCALE_MS)).start()
             }
             HandleLongPress.OPEN -> {
                 downAt = null
@@ -279,65 +300,9 @@ class SidebarHandleWindow(
     private fun setupTouch() {
         view.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downAt = e.rawX to e.rawY
-                    startY = params.y
-                    dragging = false
-                    dragScreen = OverlayWindows.screenSize(wm)
-                    dragInsets = OverlayWindows.systemInsets(wm, ctx)
-                    view.removeCallbacks(dimNow)
-                    view.removeCallbacks(longPressAction)
-                    view.animate().cancel()
-                    view.alpha = 1f
-                    view.scaleX = 1f
-                    if (LookRules.effectiveLongPress(look) != HandleLongPress.OFF) {
-                        view.postDelayed(longPressAction, LONG_PRESS_MS)
-                    }
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    val d = downAt ?: return@setOnTouchListener true
-                    val dx = e.rawX - d.first
-                    val dy = e.rawY - d.second
-                    if (!dragging) {
-                        if (abs(dx) > slop || abs(dy) > slop) {
-                            view.removeCallbacks(longPressAction)
-                        }
-                        if (LookRules.shouldOpenHandle(onRight, dx, dy, openPx)) {
-                            // Swiped in far enough: open at once.
-                            view.removeCallbacks(longPressAction)
-                            downAt = null
-                            dragScreen = null
-                            dragInsets = null
-                            open()
-                            return@setOnTouchListener true
-                        }
-                    } else {
-                        val screen = dragScreen ?: OverlayWindows.screenSize(wm).also { dragScreen = it }
-                        val insets = dragInsets ?: OverlayWindows.systemInsets(wm, ctx).also { dragInsets = it }
-                        params.y = clampY(startY + dy.toInt(), screen.y, insets)
-                        updateLayout()
-                    }
-                }
-
-                MotionEvent.ACTION_UP -> {
-                    view.removeCallbacks(longPressAction)
-                    downAt = null
-                    val screen = dragScreen ?: OverlayWindows.screenSize(wm)
-                    dragScreen = null
-                    dragInsets = null
-                    if (dragging) {
-                        dragging = false
-                        view.pivotX = if (onRight) winW.toFloat() else 0f
-                        view.animate().scaleX(1f).setDuration(look.anim.durationMillis(140L)).start()
-                        val c = (params.y - shiftPx + winH / 2f) / screen.y
-                        val land = landscape(screen)
-                        if (land) centreLandscape = c else centreFraction = c
-                        listener.onHandleMoved(c, land)
-                    }
-                    wake()
-                }
-
+                MotionEvent.ACTION_DOWN -> onTouchDown(e)
+                MotionEvent.ACTION_MOVE -> onTouchMove(e)
+                MotionEvent.ACTION_UP -> onTouchUp()
                 MotionEvent.ACTION_CANCEL -> {
                     cancelGesture()
                     wake()
@@ -345,6 +310,65 @@ class SidebarHandleWindow(
             }
             true
         }
+    }
+
+    private fun onTouchDown(e: MotionEvent) {
+        downAt = e.rawX to e.rawY
+        startY = params.y
+        dragging = false
+        dragScreen = OverlayWindows.screenSize(wm)
+        dragInsets = OverlayWindows.systemInsets(wm, ctx)
+        view.removeCallbacks(dimNow)
+        view.removeCallbacks(longPressAction)
+        view.animate().cancel()
+        view.alpha = 1f
+        view.scaleX = 1f
+        if (LookRules.effectiveLongPress(look) != HandleLongPress.OFF) {
+            view.postDelayed(longPressAction, LONG_PRESS_MS)
+        }
+    }
+
+    private fun onTouchMove(e: MotionEvent) {
+        val d = downAt ?: return
+        val dx = e.rawX - d.first
+        val dy = e.rawY - d.second
+        if (!dragging) {
+            if (abs(dx) > slop || abs(dy) > slop) {
+                view.removeCallbacks(longPressAction)
+            }
+            if (LookRules.shouldOpenHandle(onRight, dx, dy, openPx)) {
+                // Swiped in far enough: open at once.
+                view.removeCallbacks(longPressAction)
+                downAt = null
+                dragScreen = null
+                dragInsets = null
+                open()
+                return
+            }
+        } else {
+            val screen = dragScreen ?: OverlayWindows.screenSize(wm).also { dragScreen = it }
+            val insets = dragInsets ?: OverlayWindows.systemInsets(wm, ctx).also { dragInsets = it }
+            params.y = clampY(startY + dy.toInt(), screen.y, insets)
+            updateLayout()
+        }
+    }
+
+    private fun onTouchUp() {
+        view.removeCallbacks(longPressAction)
+        downAt = null
+        val screen = dragScreen ?: OverlayWindows.screenSize(wm)
+        dragScreen = null
+        dragInsets = null
+        if (dragging) {
+            dragging = false
+            view.pivotX = if (onRight) winW.toFloat() else 0f
+            view.animate().scaleX(1f).setDuration(look.anim.durationMillis(RELEASE_SCALE_MS)).start()
+            val c = (params.y - shiftPx + winH / 2f) / screen.y
+            val land = landscape(screen)
+            if (land) centreLandscape = c else centreFraction = c
+            listener.onHandleMoved(c, land)
+        }
+        wake()
     }
 
     // ---- drawing ------------------------------------------------------------

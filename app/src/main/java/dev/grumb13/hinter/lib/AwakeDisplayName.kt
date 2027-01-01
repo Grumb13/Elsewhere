@@ -94,12 +94,15 @@ object AwakeDisplayName {
         } else {
             base
         }
-        if (!alwaysUnlocked) return effectiveBase
-        val extra = effectiveBase.take(2)
-            .filter { (it and FLAG_OWN_DISPLAY_GROUP) != 0 }
-            .ifEmpty { listOf(effectiveBase[0]) }
-            .map { it or FLAG_ALWAYS_UNLOCKED }
-            .distinct()
-        return extra + effectiveBase
+        return if (!alwaysUnlocked) {
+            effectiveBase
+        } else {
+            val extra = effectiveBase.take(2)
+                .filter { (it and FLAG_OWN_DISPLAY_GROUP) != 0 }
+                .ifEmpty { listOf(effectiveBase[0]) }
+                .map { it or FLAG_ALWAYS_UNLOCKED }
+                .distinct()
+            extra + effectiveBase
+        }
     }
 }

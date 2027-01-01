@@ -5,19 +5,24 @@ import android.view.MotionEvent
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+/** Where TouchInjector's log lines go and whether they include tap positions. */
+internal data class TouchLog(
+    val postMain: (Runnable) -> Unit,
+    val write: (String) -> Unit,
+    /** Troubleshooting opt-in (Prefs.logTapPositions): include tap positions in the log. */
+    val positions: () -> Boolean = { false }
+)
+
 /**
  * Serializes and injects touch events from the bubble panel into a virtual
  * display via the root process, keeping gestures balanced with proper
  * `ACTION_CANCEL` termination and coalescing backlogged `ACTION_MOVE` events.
  */
 internal class TouchInjector(
-    private val postMain: (Runnable) -> Unit,
     private val displayForKey: (String) -> Int?,
     private val sizeLabelForKey: (String) -> String,
     private val dispatchEvent: (event: MotionEvent, displayId: Int, checked: Boolean) -> String,
-    private val log: (String) -> Unit,
-    /** Troubleshooting opt-in (Prefs.logTapPositions): include tap positions in the log. */
-    private val logPositions: () -> Boolean = { false },
+    private val log: TouchLog,
     private val input: ExecutorService = Executors.newSingleThreadExecutor(),
     private val uptimeMs: () -> Long = { SystemClock.uptimeMillis() }
 ) {
@@ -51,31 +56,7 @@ internal class TouchInjector(
 
     fun onPanelTouch(key: String, event: MotionEvent) {
         val action = event.actionMasked
-        if (action == MotionEvent.ACTION_DOWN) {
-            // A touch that never ended keeps its display's input open, and
-            // Android then refuses that display's next DOWN (one lost tap).
-            if (gestureDisplay != null) endGesture("a new touch began before the last one ended")
-            val id = displayForKey(key)
-            if (id == null) {
-                event.recycle()
-                return
-            }
-            gestureDisplay = id
-            gestureNo++
-            gestureEventNo = 0
-            gestureDownAt = uptimeMs()
-            touchErrorLogged = false
-            tap = if (tapsLogged < MAX_TAPS_LOGGED) {
-                tapsLogged++
-                val withPosition = logPositions()
-                TapProbe(
-                    tapsLogged, id,
-                    if (withPosition) event.x.toInt() else null,
-                    if (withPosition) event.y.toInt() else null,
-                    sizeLabelForKey(key)
-                )
-            } else null
-        }
+        if (action == MotionEvent.ACTION_DOWN && !beginTouch(key, event)) return
         // Every event of a touch goes to the display its DOWN went to, even if
         // the panel has switched apps meanwhile.
         val id = gestureDisplay
@@ -84,13 +65,48 @@ internal class TouchInjector(
             return
         }
         if (action == MotionEvent.ACTION_CANCEL) {
-            // A CANCEL made by the view system carries none of the touch's
-            // pointers and no FLAG_CANCELED: end the touch from the last event
-            // sent instead.
-            event.recycle()
-            endGesture(null)
-            return
+            cancelTouch(event)
+        } else {
+            forwardTouch(event, id, action)
         }
+    }
+
+    private fun beginTouch(key: String, event: MotionEvent): Boolean {
+        // A touch that never ended keeps its display's input open, and
+        // Android then refuses that display's next DOWN (one lost tap).
+        if (gestureDisplay != null) endGesture("a new touch began before the last one ended")
+        val id = displayForKey(key)
+        if (id == null) {
+            event.recycle()
+            return false
+        }
+        gestureDisplay = id
+        gestureNo++
+        gestureEventNo = 0
+        gestureDownAt = uptimeMs()
+        touchErrorLogged = false
+        tap = if (tapsLogged < MAX_TAPS_LOGGED) {
+            tapsLogged++
+            val withPosition = log.positions()
+            TapProbe(
+                tapsLogged, id,
+                if (withPosition) event.x.toInt() else null,
+                if (withPosition) event.y.toInt() else null,
+                sizeLabelForKey(key)
+            )
+        } else null
+        return true
+    }
+
+    private fun cancelTouch(event: MotionEvent) {
+        // A CANCEL made by the view system carries none of the touch's
+        // pointers and no FLAG_CANCELED: end the touch from the last event
+        // sent instead.
+        event.recycle()
+        endGesture(null)
+    }
+
+    private fun forwardTouch(event: MotionEvent, id: Int, action: Int) {
         lastSent?.recycle()
         lastSent = if (action == MotionEvent.ACTION_UP) null else MotionEvent.obtain(event)
         val probe = tap
@@ -101,9 +117,9 @@ internal class TouchInjector(
         }
         val now = uptimeMs()
         gestureEventNo++
-        val ctx = GestureContext(gestureNo, gestureEventNo, action, event.pointerCount, now - gestureDownAt)
+        val ctx = GestureContext(gestureNo, gestureEventNo, action, event.pointerCount, now - gestureDownAt, now)
         // The event is queued first; logging (a disk write) never delays it.
-        send(event, id, if (checked) probe else null, action, ctx, now)
+        send(event, id, if (checked) probe else null, ctx)
     }
 
     /** Starts the capped tap log over (main thread), e.g. when position logging is switched on. */
@@ -123,21 +139,26 @@ internal class TouchInjector(
         gestureDisplay = null
         lastSent = null
         tap = null
-        if (last == null) return
+        if (last != null) finishGesture(id, last, probe, why)
+    }
+
+    private fun finishGesture(id: Int, last: MotionEvent, probe: TapProbe?, why: String?) {
         val cancel = try {
             cancelOf(last)
-        } catch (t: Throwable) {
-            log("ending the touch on display $id failed: ${t.javaClass.simpleName}")
+        } catch (expected: Throwable) {
+            log.write("ending the touch on display $id failed: ${expected.javaClass.simpleName}")
             null
         } finally {
             last.recycle()
         }
         if (cancel == null) return
-        if (why != null) log("touch on display $id cancelled: $why")
+        if (why != null) log.write("touch on display $id cancelled: $why")
         val now = uptimeMs()
         gestureEventNo++
-        val ctx = GestureContext(gestureNo, gestureEventNo, MotionEvent.ACTION_CANCEL, cancel.pointerCount, now - gestureDownAt)
-        send(cancel, id, probe, MotionEvent.ACTION_CANCEL, ctx, now)
+        val ctx = GestureContext(
+            gestureNo, gestureEventNo, MotionEvent.ACTION_CANCEL, cancel.pointerCount, now - gestureDownAt, now
+        )
+        send(cancel, id, probe, ctx)
     }
 
     /** Drops active gesture state without sending CANCEL (displays already died). */
@@ -162,8 +183,10 @@ internal class TouchInjector(
         resetGesture()
     }
 
-    private fun send(event: MotionEvent, id: Int, probe: TapProbe?, action: Int, ctx: GestureContext, enqueuedAt: Long) {
-        val shouldSchedule = queue.enqueue(event, id, probe, action, ctx, enqueuedAt)
+    private fun send(
+        event: MotionEvent, id: Int, probe: TapProbe?, ctx: GestureContext
+    ) {
+        val shouldSchedule = queue.enqueue(event, id, probe, ctx.action, ctx)
         if (shouldSchedule) {
             try {
                 input.execute(::drainQueue)
@@ -190,8 +213,8 @@ internal class TouchInjector(
         val waitMs = (t0 - entry.enqueuedAt).coerceAtLeast(0L)
         val r = try {
             dispatchEvent(event, id, probe != null)
-        } catch (t: Throwable) {
-            "error:${t.javaClass.simpleName}"
+        } catch (expected: Throwable) {
+            "error:${expected.javaClass.simpleName}"
         } finally {
             event.recycle()
         }
@@ -199,8 +222,8 @@ internal class TouchInjector(
         if (r != "ok" && !touchErrorLogged && touchErrorsLogged < MAX_TOUCH_ERRORS_LOGGED) {
             touchErrorLogged = true
             touchErrorsLogged++
-            val line = failureLine(id, entry.ctx, waitMs, dispatchMs, failureKind(r), touchErrorsLogged)
-            postMain(Runnable { log(line) })
+            val line = failureLine(entry, waitMs, dispatchMs, failureKind(r), touchErrorsLogged)
+            log.postMain { log.write(line) }
         }
         if (probe != null) {
             val result = "${safeResult(r)} ($dispatchMs ms)"
@@ -208,7 +231,7 @@ internal class TouchInjector(
                 probe.down = result
             } else {
                 val line = probe.line(actionLabel(action), result)
-                postMain(Runnable { log(line) })
+                log.postMain { log.write(line) }
             }
         }
     }
@@ -218,8 +241,12 @@ internal class TouchInjector(
         // After POINTER_UP that pointer is no longer down.
         val lifted = if (last.actionMasked == MotionEvent.ACTION_POINTER_UP) last.actionIndex else -1
         val indices = (0 until last.pointerCount).filter { it != lifted }
-        val props = Array(indices.size) { MotionEvent.PointerProperties().also { p -> last.getPointerProperties(indices[it], p) } }
-        val coords = Array(indices.size) { MotionEvent.PointerCoords().also { c -> last.getPointerCoords(indices[it], c) } }
+        val props = Array(indices.size) {
+            MotionEvent.PointerProperties().also { p -> last.getPointerProperties(indices[it], p) }
+        }
+        val coords = Array(indices.size) {
+            MotionEvent.PointerCoords().also { c -> last.getPointerCoords(indices[it], c) }
+        }
         // Event times must never go backwards within a touch.
         val now = maxOf(last.eventTime, uptimeMs())
         return MotionEvent.obtain(
@@ -246,7 +273,8 @@ internal class TouchInjector(
         val index: Int,
         val action: Int,
         val pointers: Int,
-        val elapsedMs: Long
+        val elapsedMs: Long,
+        val enqueuedAt: Long = 0L
     )
 
     /**
@@ -276,25 +304,20 @@ internal class TouchInjector(
             id: Int,
             probe: TapProbe?,
             action: Int,
-            ctx: GestureContext? = null,
-            enqueuedAt: Long = 0L
+            ctx: GestureContext? = null
         ): Boolean {
             synchronized(lock) {
                 val last = items.lastOrNull()
-                if (action == MotionEvent.ACTION_MOVE &&
-                    probe == null &&
-                    last != null &&
-                    last.action == MotionEvent.ACTION_MOVE &&
-                    last.id == id &&
-                    last.probe == null
-                ) {
+                val sameSource = action == MotionEvent.ACTION_MOVE && probe == null && last != null
+                val sameAction = sameSource && last?.action == MotionEvent.ACTION_MOVE && last?.id == id
+                if (sameAction && last?.probe == null) {
                     val superseded = last.event
                     last.event = event
                     last.ctx = ctx
-                    last.enqueuedAt = enqueuedAt
+                    last.enqueuedAt = ctx?.enqueuedAt ?: 0L
                     recycle(superseded)
                 } else {
-                    items.addLast(Entry(event, id, probe, action, ctx, enqueuedAt))
+                    items.addLast(Entry(event, id, probe, action, ctx, ctx?.enqueuedAt ?: 0L))
                 }
                 if (!drainScheduled) {
                     drainScheduled = true
@@ -364,13 +387,14 @@ internal class TouchInjector(
         internal fun safeResult(result: String): String = if (result == "ok") "ok" else failureKind(result)
 
         internal fun failureLine(
-            display: Int,
-            ctx: GestureContext?,
+            entry: CoalescingTouchQueue.Entry<MotionEvent>,
             waitMs: Long,
             dispatchMs: Long,
             kind: String,
             n: Int
         ): String {
+            val ctx = entry.ctx
+            val display = entry.id
             val where = if (ctx == null) "gesture ?"
             else "${actionLabel(ctx.action)}, gesture #${ctx.gesture} event ${ctx.index}, " +
                 "${ctx.pointers} pointer(s), ${ctx.elapsedMs} ms into gesture"

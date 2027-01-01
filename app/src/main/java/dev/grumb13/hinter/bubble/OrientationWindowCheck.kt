@@ -1,5 +1,9 @@
 package dev.grumb13.hinter.bubble
 
+private const val EDGE_TOLERANCE_DIVISOR = 100
+private const val LETTERBOX_MIN_LONG = 0.75f
+private const val LETTERBOX_MAX_SHORT = 0.85f
+
 /**
  * Option A manual orientation verification.
  *
@@ -39,8 +43,12 @@ internal object OrientationWindowCheck {
     // ActivityHelper.describeDisplayWindows formats each window as:
     //   "<name> [<type>] [l,t][r,b] visible=<true|false|?>"
     private val ENTRY = Regex(
-        """([^\s\[\];|]+)\s+\[([A-Za-z_][A-Za-z0-9_]*)\]\s+\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]\s+visible=(true|false|\?)"""
+        """([^\s\[\];|]+)\s+\[([A-Za-z_][A-Za-z0-9_]*)\]\s+""" +
+            """\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]\s+visible=(true|false|\?)"""
     )
+
+    private const val FIRST_EDGE_GROUP = 3
+    private const val VISIBLE_GROUP = 7
 
     private val SYSTEM_NAMES = listOf(
         "StatusBar",
@@ -66,21 +74,23 @@ internal object OrientationWindowCheck {
     )
 
     fun parse(output: String): List<WindowFrame> {
-        val frames = ArrayList<WindowFrame>()
-        for (m in ENTRY.findAll(output)) {
-            val (name, type, l, t, r, b, vis) = m.destructured
-            val frame = WindowFrame(
-                name = name,
-                type = type,
-                left = l.toIntOrNull() ?: continue,
-                top = t.toIntOrNull() ?: continue,
-                right = r.toIntOrNull() ?: continue,
-                bottom = b.toIntOrNull() ?: continue,
-                visible = vis != "false"
-            )
-            frames += frame
-        }
-        return frames
+        return ENTRY.findAll(output).mapNotNull { frameOf(it.groupValues) }.toList()
+    }
+
+    /** Null when a number does not fit an Int. */
+    private fun frameOf(groups: List<String>): WindowFrame? {
+        val box = groups.subList(FIRST_EDGE_GROUP, VISIBLE_GROUP).map { it.toIntOrNull() ?: return null }
+        val (left, top) = box
+        val (right, bottom) = box.drop(2)
+        return WindowFrame(
+            name = groups[1],
+            type = groups[2],
+            left = left,
+            top = top,
+            right = right,
+            bottom = bottom,
+            visible = groups[VISIBLE_GROUP] != "false"
+        )
     }
 
     fun isSystemWindow(frame: WindowFrame): Boolean {
@@ -104,24 +114,25 @@ internal object OrientationWindowCheck {
      * popup/dialog is never mistaken for the main app window.
      */
     fun isLetterboxed(frame: WindowFrame, displayWidth: Int, displayHeight: Int): Boolean {
-        if (displayWidth <= 0 || displayHeight <= 0) return false
         val fw = frame.width
         val fh = frame.height
-        if (fw <= 0 || fh <= 0) return false
-        val displayLandscape = displayWidth > displayHeight
-        if ((fw > fh) == displayLandscape) return false
-        val tolX = maxOf(2, displayWidth / 100)
-        val tolY = maxOf(2, displayHeight / 100)
-        if (frame.left < -tolX || frame.top < -tolY ||
-            frame.right > displayWidth + tolX || frame.bottom > displayHeight + tolY
-        ) return false
-        val displayShort = minOf(displayWidth, displayHeight).toFloat()
-        val displayLong = maxOf(displayWidth, displayHeight).toFloat()
-        val frameLong = maxOf(fw, fh).toFloat()
-        val frameShort = minOf(fw, fh).toFloat()
-        if (frameLong < displayShort * 0.75f) return false
-        if (frameShort > displayLong * 0.85f) return false
-        return true
+        val displayOk = displayWidth > 0 && displayHeight > 0
+        val frameOk = fw > 0 && fh > 0
+        val opposite = (fw > fh) != (displayWidth > displayHeight)
+        return if (!displayOk || !frameOk || !opposite) false else {
+            val tolX = maxOf(2, displayWidth / EDGE_TOLERANCE_DIVISOR)
+            val tolY = maxOf(2, displayHeight / EDGE_TOLERANCE_DIVISOR)
+            val insideX = frame.left >= -tolX && frame.right <= displayWidth + tolX
+            val insideY = frame.top >= -tolY && frame.bottom <= displayHeight + tolY
+            val displayShort = minOf(displayWidth, displayHeight).toFloat()
+            val displayLong = maxOf(displayWidth, displayHeight).toFloat()
+            val frameLong = maxOf(fw, fh).toFloat()
+            val frameShort = minOf(fw, fh).toFloat()
+            val inside = insideX && insideY
+            val spanned = frameLong >= displayShort * LETTERBOX_MIN_LONG &&
+                frameShort <= displayLong * LETTERBOX_MAX_SHORT
+            inside && spanned
+        }
     }
 
     fun evaluate(
@@ -131,11 +142,11 @@ internal object OrientationWindowCheck {
         displayHeight: Int
     ): Result {
         val frame = appWindow(parse(output)) ?: return Result.Unknown
-        if (frame.isLandscape == wantedLandscape) return Result.Matches(frame)
-        return if (isLetterboxed(frame, displayWidth, displayHeight)) {
-            Result.Letterboxed(frame, matchingLandscape = frame.isLandscape)
-        } else {
-            Result.Unknown
+        return when {
+            frame.isLandscape == wantedLandscape -> Result.Matches(frame)
+            isLetterboxed(frame, displayWidth, displayHeight) ->
+                Result.Letterboxed(frame, matchingLandscape = frame.isLandscape)
+            else -> Result.Unknown
         }
     }
 }

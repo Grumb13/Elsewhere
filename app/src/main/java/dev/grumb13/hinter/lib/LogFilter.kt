@@ -11,16 +11,14 @@ object LogFilter {
     fun apply(logs: Map<String, String>, level: Logging.Level?, query: String): Map<String, String> {
         val q = query.lowercase(Locale.ROOT)
         if (level == null && q.isEmpty()) return logs
-        val filtered = LinkedHashMap<String, String>()
-        for ((k, v) in logs) {
-            if (level != null) {
-                val sep = k.lastIndexOf('|')
-                val entryLevel = if (sep >= 0) Logging.Level.fromKey(k.substring(sep + 1)) else null
-                if (entryLevel != level) continue
-            }
-            if (q.isNotEmpty() && !v.lowercase(Locale.ROOT).contains(q) && !k.lowercase(Locale.ROOT).contains(q)) continue
-            filtered[k] = v
+        return logs.filter { (k, v) ->
+            (level == null || levelOf(k) == level) &&
+                (q.isEmpty() || v.lowercase(Locale.ROOT).contains(q) || k.lowercase(Locale.ROOT).contains(q))
         }
-        return filtered
+    }
+
+    private fun levelOf(key: String): Logging.Level? {
+        val sep = key.lastIndexOf('|')
+        return if (sep >= 0) Logging.Level.fromKey(key.substring(sep + 1)) else null
     }
 }

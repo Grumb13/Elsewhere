@@ -31,8 +31,8 @@ class FakeContext private constructor(base: Context) : ContextWrapper(base) {
                 val ctx = getSystemContextMethod.invoke(activityThread) as Context
                 android.util.Log.d("HinterDebug", "getSystemContext returned successfully: $ctx")
                 ctx
-            } catch (e: Exception) {
-                android.util.Log.e("HinterDebug", "getSystemContext exception: ${e.stackTraceToString()}")
+            } catch (expected: Exception) {
+                android.util.Log.e("HinterDebug", "getSystemContext exception: ${expected.stackTraceToString()}")
                 null
             }
         }

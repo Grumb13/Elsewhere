@@ -11,6 +11,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
+private const val NS_PER_MS = 1_000_000.0
+private const val MS_PER_SECOND = 1000
+private const val WORST_LISTED = 3
+
 /**
  * 1.6.5 "hak-detektiv": while the panel shows an app, finds out WHY Hinter's
  * UI thread pauses. The 1.6.4 log showed 150-420 ms stops after Android had
@@ -92,7 +96,9 @@ class PanelHitchWatch {
             val stack = sampledStack ?: emptyArray()
             val kind = classify(ms, waitNs, stack.map { "${it.className}.${it.methodName}" }, sampledState)
             val old = snapshot.get()
-            var kept = old.kept + Pause(System.currentTimeMillis() - (SystemClock.uptimeMillis() - sent), ms, kind, where(stack))
+            var kept = old.kept + Pause(
+                System.currentTimeMillis() - (SystemClock.uptimeMillis() - sent), ms, kind, where(stack)
+            )
             if (kept.size > MAX_KEPT) kept = kept.sortedByDescending { it.ms }.take(MAX_KEPT)
             snapshot.set(Snapshot(kept, old.total + 1, old.counts + (kind to (old.counts[kind] ?: 0) + 1)))
         }
@@ -129,7 +135,8 @@ class PanelHitchWatch {
         /** Share of a pause spent in the run queue from which it counts as "no CPU". */
         private const val STARVED_SHARE = 0.5
 
-        private val DRAW_FRAMES = listOf("syncAndDrawFrame", "nSyncAndDrawFrame", "ThreadedRenderer.draw", "HardwareRenderer")
+        private val DRAW_FRAMES =
+            listOf("syncAndDrawFrame", "nSyncAndDrawFrame", "ThreadedRenderer.draw", "HardwareRenderer")
         private val IDLE_FRAMES = listOf("MessageQueue.nativePollOnce", "MessageQueue.next")
 
         /**
@@ -138,21 +145,24 @@ class PanelHitchWatch {
          * [state]: the thread's state letter from /proc (R = running or ready).
          */
         fun classify(ms: Long, waitNs: Long, stack: List<String>, state: Char): Kind {
-            if (waitNs >= 0 && waitNs / 1_000_000.0 >= ms * STARVED_SHARE) return Kind.STARVED
-            if (stack.any { f -> DRAW_FRAMES.any { f.contains(it) } }) return Kind.DRAW
-            val top = stack.firstOrNull() ?: return Kind.UNCLEAR
-            if (IDLE_FRAMES.any { top.contains(it) }) {
+            return when {
+                waitNs >= 0 && waitNs / NS_PER_MS >= ms * STARVED_SHARE -> Kind.STARVED
+                stack.any { f -> DRAW_FRAMES.any { f.contains(it) } } -> Kind.DRAW
+                stack.isEmpty() -> Kind.UNCLEAR
                 // Sampled while idle: the thread had already finished; ready-but-waiting reads R.
-                return if (state == 'R') Kind.STARVED else Kind.UNCLEAR
+                IDLE_FRAMES.any { stack.first().contains(it) } ->
+                    if (state == 'R') Kind.STARVED else Kind.UNCLEAR
+                else -> Kind.BUSY
             }
-            return Kind.BUSY
         }
 
         /** The first frame of the app's own code, else the top frame, short. */
         fun whereOf(stack: List<String>): String {
             val own = stack.firstOrNull { it.startsWith("dev.grumb13.") }
             val f = own ?: stack.firstOrNull() ?: return "?"
-            return f.substringAfterLast('.', f).let { m -> f.substringBeforeLast('.').substringAfterLast('.') + "." + m }
+            return f.substringAfterLast('.', f).let { m ->
+                f.substringBeforeLast('.').substringAfterLast('.') + "." + m
+            }
         }
 
         private fun where(stack: Array<StackTraceElement>): String =
@@ -169,12 +179,15 @@ class PanelHitchWatch {
             total: Int = kept.size,
             counts: Map<Kind, Int> = kept.groupingBy { it.kind }.eachCount()
         ): String {
-            val secs = watchedMs / 1000
-            if (total == 0 || kept.isEmpty()) return "hitch watch $secs s: no pause > $PAUSE_MS ms on Hinter's UI thread"
-            val byKind = Kind.entries.mapNotNull { k -> counts[k]?.takeIf { it > 0 }?.let { "${k.label} $it" } }.joinToString(", ")
+            val secs = watchedMs / MS_PER_SECOND
+            if (total == 0 || kept.isEmpty()) {
+                return "hitch watch $secs s: no pause > $PAUSE_MS ms on Hinter's UI thread"
+            }
+            val byKind = Kind.entries.mapNotNull { k -> counts[k]?.takeIf { it > 0 }?.let { "${k.label} $it" } }
+                .joinToString(", ")
             val pauses = kept
             val fmt = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
-            val worst = pauses.sortedByDescending { it.ms }.take(3).joinToString(", ") { p ->
+            val worst = pauses.sortedByDescending { it.ms }.take(WORST_LISTED).joinToString(", ") { p ->
                 val at = fmt.format(Date(p.atWallMs))
                 if (p.kind == Kind.BUSY || p.kind == Kind.DRAW) "${p.ms} ms ${p.kind.label} in ${p.where} at $at"
                 else "${p.ms} ms ${p.kind.label} at $at"

@@ -2,6 +2,8 @@ package dev.grumb13.hinter.bubble
 
 import android.view.Display
 
+private const val FALLBACK_HZ = 60f
+
 /** Lab 8: what the ring around an app in the sidebar shows. */
 enum class RingKind {
     /** In the panel right now. */
@@ -23,19 +25,31 @@ enum class RingKind {
 /** [fill] 0..1 of the ring; [fps] null when unknown; [awake] = anti-sleep is on for the app. */
 data class RingState(val kind: RingKind, val fill: Float, val fps: Int?, val awake: Boolean)
 
+/** Inputs of a ring look: [displayState] null = unknown, [fps] null = unknown, [hz] the display's refresh rate. */
+data class RingSpec(
+    val shown: Boolean,
+    val displayState: Int?,
+    val fps: Double?,
+    val capped: Boolean,
+    val hz: Float,
+    val awake: Boolean
+)
+
 object SidebarRing {
     /** The smallest visible part of a ring (an app drawing almost nothing still shows). */
     const val MIN_FILL = 0.06f
 
     /**
-     * [displayState] the app's display state (null = unknown), [fps] frames
-     * per second its keep-alive reader got since the last look (null =
-     * unknown), [hz] the display's refresh rate.
+     * What the ring shows for one app: [RingSpec.displayState] (null = unknown),
+     * [RingSpec.fps] frames per second, [RingSpec.hz] refresh rate.
      */
-    fun of(
-        shown: Boolean, displayState: Int?, fps: Double?, capped: Boolean, hz: Float, awake: Boolean,
-        stalled: Boolean = false
-    ): RingState {
+    fun of(spec: RingSpec, stalled: Boolean = false): RingState {
+        val shown = spec.shown
+        val displayState = spec.displayState
+        val fps = spec.fps
+        val capped = spec.capped
+        val hz = spec.hz
+        val awake = spec.awake
         val asleep = displayState == Display.STATE_OFF || displayState == Display.STATE_DOZE ||
             displayState == Display.STATE_DOZE_SUSPEND
         return when {
@@ -44,9 +58,11 @@ object SidebarRing {
             stalled -> RingState(RingKind.STALLED, 1f, null, awake)
             shown -> RingState(RingKind.SHOWN, 1f, null, awake)
             else -> {
-                val rate = if (hz > 1f) hz else 60f
+                val rate = if (hz > 1f) hz else FALLBACK_HZ
                 val fill = fps?.let { (it / rate).toFloat().coerceIn(MIN_FILL, 1f) } ?: 1f
-                RingState(if (capped) RingKind.CAPPED else RingKind.LIVE, fill, fps?.let { Math.round(it).toInt() }, awake)
+                RingState(
+                    if (capped) RingKind.CAPPED else RingKind.LIVE, fill, fps?.let { Math.round(it).toInt() }, awake
+                )
             }
         }
     }

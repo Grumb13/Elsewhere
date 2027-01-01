@@ -36,6 +36,16 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
+private const val NEXT_SIZE = 7
+private const val NEXT_FAILED = 5
+private const val NEXT_FENCE = 3
+private const val NEXT_MORE = 4
+private const val NEXT_SENT = 6
+private const val MATRIX_VALUES = 9
+private const val ROUND_TOLERANCE_PX = 0.5f
+private const val SCALE_TOLERANCE = 0.001f
+private const val WHOLE_PIXEL_TOLERANCE = 0.01f
+
 /**
  * Lab: an app's picture that goes straight to a layer under the window while the panel
  * rests ([direct]), and is drawn by this view, like a TextureView, whenever anything about
@@ -91,8 +101,8 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
         fun finished(): Boolean {
             val ok = try {
                 fence?.await(Duration.ofMillis(FENCE_MS)) != false
-            } catch (e: Exception) {
-                Log.w(TAG, "frame not readable", e)
+            } catch (expected: Exception) {
+                Log.w(TAG, "frame not readable", expected)
                 false
             }
             // Unsubmitted frames have no layer release callback. On timeout the
@@ -104,8 +114,8 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
         /** Only while kept, and [finished]. */
         fun bitmap(): Bitmap? = try {
             buffer.bitmap()
-        } catch (e: Exception) {
-            Log.w(TAG, "frame not readable", e)
+        } catch (expected: Exception) {
+            Log.w(TAG, "frame not readable", expected)
             null
         }
 
@@ -181,7 +191,7 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
     private var batch = LongArray(2 * BATCH) // guarded by lock; ready and made time per frame not told yet
     private var batched = 0               // guarded by lock
     private var telling = false           // guarded by lock
-    private val next = LongArray(7)       // guarded by lock; see RustPanel.next
+    private val next = LongArray(NEXT_SIZE)       // guarded by lock; see RustPanel.next
     private var resting = false           // guarded by lock; [latest] is with RustPanel then, see [wake]
     private var restTimes: LongArray? = null // guarded by lock
     private val retryGuard = MoreRetryGuard() // guarded by lock
@@ -237,7 +247,9 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
         announced = false
         seen.set(Pose())
         val r = RustPanel.open(
-            spec.width, spec.height, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_COMPOSER_OVERLAY, MAX_IMAGES
+            spec.width, spec.height,
+            HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_COMPOSER_OVERLAY,
+            MAX_IMAGES
         )
         val s = RustPanel.surface(r)
         val fd = RustPanel.events(r)
@@ -257,10 +269,13 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
         synchronized(lock) { reader = r; closed = false; retryGuard.reset() }
         surface = s
         events = ParcelFileDescriptor.adoptFd(fd).also {
-            t.looper.queue.addOnFileDescriptorEventListener(it.fileDescriptor, MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT) { _, _ ->
+            t.looper.queue.addOnFileDescriptorEventListener(
+                it.fileDescriptor, MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
+            ) { _, _ ->
                 take(r, h)
                 // Once given up nobody empties the event any more: listening on would spin.
-                if (synchronized(lock) { retryGuard.tripped }) 0 else MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
+                if (synchronized(lock) { retryGuard.tripped }) 0
+                else MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
             }
         }
         root = rootSurfaceControl
@@ -331,23 +346,23 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
     /** Under lock. Never wait here: the layer accepts the acquire fence. */
     private fun submit(l: SurfaceControl, frame: Frame): Boolean {
         if (frame.submitted) return true
-        if (!frame.buffer.known) return false
-        if (!frame.keep()) return false
-        return try {
-            val t = sender ?: SurfaceControl.Transaction().also { sender = it }
-            t.setBuffer(l, frame.buffer.hardware, frame.fence) { released -> frame.drop(fdOf(released)) }
-            t.apply()
-            frame.submitted = true
-            sentHere++
-            true
-        } catch (e: Exception) {
-            errors.incrementAndGet()
-            Log.w(TAG, "frame not shown", e)
-            sender?.close()
-            sender = null
-            frame.drop()
-            false
-        }
+        return if (!frame.buffer.known || !frame.keep()) false else applyFrame(l, frame)
+    }
+
+    private fun applyFrame(l: SurfaceControl, frame: Frame): Boolean = try {
+        val t = sender ?: SurfaceControl.Transaction().also { sender = it }
+        t.setBuffer(l, frame.buffer.hardware, frame.fence) { released -> frame.drop(fdOf(released)) }
+        t.apply()
+        frame.submitted = true
+        sentHere++
+        true
+    } catch (expected: Exception) {
+        errors.incrementAndGet()
+        Log.w(TAG, "frame not shown", expected)
+        sender?.close()
+        sender = null
+        frame.drop()
+        false
     }
 
     /**
@@ -364,9 +379,9 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
             frame.buffer.known = true
             RustPanel.known(frame.reader, frame.buffer.address, true)
             t.setBuffer(g, null).apply() // nothing ever replaces it here
-        } catch (e: Exception) {
+        } catch (expected: Exception) {
             errors.incrementAndGet()
-            Log.w(TAG, "buffer not shown", e)
+            Log.w(TAG, "buffer not shown", expected)
             sender?.close()
             sender = null
         }
@@ -380,9 +395,16 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
         if (!resting) return
         resting = false
         restTimes()
-        if (!RustPanel.wake(reader, next)) return
+        if (RustPanel.wake(reader, next)) takeWoken()
+    }
+
+    /** Under lock. */
+    private fun takeWoken() {
         val buffer = bufferOf(next[0], next[1])
-        if (buffer == null) return RustPanel.giveBack(reader, next[0], -1)
+        if (buffer == null) {
+            RustPanel.giveBack(reader, next[0], -1)
+            return
+        }
         buffer.seen = ++taken
         latest?.drop()
         // wake only returns readable images. An unfinished one goes to take() on the worker.
@@ -409,82 +431,121 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
     /** Reader thread. */
     private fun take(r: Long, h: Handler) {
         val bad = errors.get()
-        val stamp: Long
-        val frame: Frame
-        synchronized(lock) {
-            val l = layer
-            if (closed || reader != r || l == null || retryGuard.tripped) return
-            wake()
-            if (!RustPanel.next(r, next)) return
-            if (probeFail) next[5] = 1L
-            val image = next[0]
-            val address = next[1]
-            val fd = next[3].toInt()
-            val more = next[4] != 0L
-            if (next[5] != 0L) errors.incrementAndGet()
-            // Native says "more" when a newer picture waits for a free image slot. It clears by
-            // itself once the screen gives one back; fruitless 8 ms retries for long mean the queue
-            // is stuck, and the TextureView takes over instead of spinning forever.
-            // A dark screen may keep its images for as long as it is dark.
-            if (retryGuard.observe(more && display?.state == Display.STATE_ON, image != 0L)) {
-                h.removeCallbacksAndMessages(retry)
-                giveUp()
-                return
-            }
-            // All images are still on their way through the screen. Try again: this may be the
-            // app's last picture, and nothing else would bring it.
-            if (more) {
-                waits.incrementAndGet()
-                h.removeCallbacksAndMessages(retry)
-                h.postDelayed({ take(r, h) }, retry, RETRY_MS)
-            }
-            if (image == 0L) {
-                // No picture alone is not an error.
-                if (errors.get() != bad) count(bad)
-                return
-            }
-            val buffer = bufferOf(image, address)
-            if (buffer == null) {
-                errors.incrementAndGet()
-                if (next[6] == 0L) RustPanel.giveBack(r, image, fd) else {
-                    // Already submitted by Rust: keep the actual layer release fence.
-                    if (fd >= 0) ParcelFileDescriptor.adoptFd(fd).close()
-                    RustPanel.giveBack(r, image, -1)
-                }
-                count(bad)
-                return
-            }
-            handled++
-            buffer.seen = ++taken
-            stamp = next[2]
-            frame = Frame(r, image, buffer, stamp, fenceOf(fd)).apply { submitted = next[6] != 0L }
-            // With a newer picture waiting this one is not fresh from the display any more.
-            if (!buffer.known && !more) greet(frame)
-            if (feedLayer || probeAlwaysSend) submit(l, frame)
-        }
+        val frame = synchronized(lock) { takeUnderLock(r, h, bad) } ?: return
         // A visible layer waits by itself. For everyone else it counts once it is
         // finished; until then they keep the one before, and the main thread never waits.
         val ok = frame.finished()
         var say = false
         val before = synchronized(lock) {
-            if (!ok || closed || reader != r) frame else latest.also {
-                // A reveal can start while this frame is waiting on its fence.
-                if (feedLayer && !frame.submitted) layer?.let { submit(it, frame) }
+            if (replacesLatest(r, ok)) frame else latest.also {
+                submitLatestIfNeeded(frame)
                 latest = frame
-                if (!probeQuiet) {
-                    note(System.nanoTime(), stamp)
-                    // At rest the layer has the picture already, and the main thread may sleep on.
-                    // Same lock as goDrawn: it either finds this frame, or is told about it here.
-                    say = !telling && (!direct || eager || batched >= BATCH)
-                    if (say) telling = true
-                }
-                if (errors.get() == bad) rest(frame)
+                say = markTell(frame)
+                restIfClean(frame, bad)
             }
         }
         before?.drop()
         if (!ok) errors.incrementAndGet()
         count(bad)
         if (say) post(tell)
+    }
+
+    /** Under lock. */
+    private fun replacesLatest(r: Long, ok: Boolean): Boolean = !ok || closed || reader != r
+
+    /** Under lock. A reveal can start while this frame is waiting on its fence. */
+    private fun submitLatestIfNeeded(frame: Frame) {
+        if (feedLayer && !frame.submitted) layer?.let { submit(it, frame) }
+    }
+
+    /** Under lock. */
+    private fun markTell(frame: Frame): Boolean {
+        if (probeQuiet) return false
+        note(System.nanoTime(), frame.made)
+        // At rest the layer has the picture already, and the main thread may sleep on.
+        // Same lock as goDrawn: it either finds this frame, or is told about it here.
+        val say = canTell()
+        if (say) telling = true
+        return say
+    }
+
+    /** Under lock. */
+    private fun canTell(): Boolean {
+        if (telling) return false
+        return !direct || eager || batched >= BATCH
+    }
+
+    /** Under lock. */
+    private fun restIfClean(frame: Frame, bad: Int) {
+        if (errors.get() == bad) rest(frame)
+    }
+
+    /** Under lock. */
+    private fun takeUnderLock(r: Long, h: Handler, bad: Int): Frame? {
+        val l = layer
+        val unavailable = closed || reader != r
+        return if (unavailable || l == null || retryGuard.tripped) {
+            null
+        } else {
+            wake()
+            if (!RustPanel.next(r, next)) null else takeNext(r, h, l, bad)
+        }
+    }
+
+    /** Under lock. */
+    private fun takeNext(r: Long, h: Handler, l: SurfaceControl, bad: Int): Frame? {
+        if (probeFail) next[NEXT_FAILED] = 1L
+        val image = next[0]
+        val fd = next[NEXT_FENCE].toInt()
+        val more = next[NEXT_MORE] != 0L
+        if (next[NEXT_FAILED] != 0L) errors.incrementAndGet()
+        // Native says "more" when a newer picture waits for a free image slot. It clears by
+        // itself once the screen gives one back; fruitless 8 ms retries for long mean the queue
+        // is stuck, and the TextureView takes over instead of spinning forever.
+        // A dark screen may keep its images for as long as it is dark.
+        if (retryGuard.observe(more && display?.state == Display.STATE_ON, image != 0L)) {
+            h.removeCallbacksAndMessages(retry)
+            giveUp()
+            return null
+        }
+        // All images are still on their way through the screen. Try again: this may be the
+        // app's last picture, and nothing else would bring it.
+        if (more) {
+            waits.incrementAndGet()
+            h.removeCallbacksAndMessages(retry)
+            h.postDelayed({ take(r, h) }, retry, RETRY_MS)
+        }
+        return if (image == 0L) {
+            // No picture alone is not an error.
+            if (errors.get() != bad) count(bad)
+            null
+        } else {
+            takeFrame(r, l, bad, image, fd)
+        }
+    }
+
+    /** Under lock. */
+    private fun takeFrame(
+        r: Long, l: SurfaceControl, bad: Int, image: Long, fd: Int
+    ): Frame? {
+        val buffer = bufferOf(image, next[1])
+        if (buffer == null) {
+            errors.incrementAndGet()
+            if (next[NEXT_SENT] == 0L) RustPanel.giveBack(r, image, fd) else {
+                // Already submitted by Rust: keep the actual layer release fence.
+                if (fd >= 0) ParcelFileDescriptor.adoptFd(fd).close()
+                RustPanel.giveBack(r, image, -1)
+            }
+            count(bad)
+            return null
+        }
+        handled++
+        buffer.seen = ++taken
+        val frame = Frame(r, image, buffer, next[2], fenceOf(fd)).apply { submitted = next[NEXT_SENT] != 0L }
+        // With a newer picture waiting this one is not fresh from the display any more.
+        if (!buffer.known && next[NEXT_MORE] == 0L) greet(frame)
+        if (feedLayer || probeAlwaysSend) submit(l, frame)
+        return frame
     }
 
     /** Reader thread: [before] is [errors] before this picture. */
@@ -495,7 +556,18 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
 
     /** Under lock: while the layer shows everything and nobody waits, pictures need no Kotlin at all. */
     private fun rest(frame: Frame) {
-        if (!direct || eager || !feedLayer || !frame.submitted || probeAlwaysSend || probeQuiet || probeKotlin) return
+        if (!canRest(frame)) return
+        startRest(frame)
+    }
+
+    private fun canRest(frame: Frame): Boolean {
+        if (!direct || eager || !feedLayer) return false
+        return frame.submitted && notProbed()
+    }
+
+    private fun notProbed(): Boolean = !probeAlwaysSend && !probeQuiet && !probeKotlin
+
+    private fun startRest(frame: Frame) {
         val l = layer ?: return
         if (!RustPanel.rest(reader, l, frame.image, frame.buffer.address, frame.made)) return
         resting = true
@@ -560,17 +632,27 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
         withNextPicture(SurfaceControl.Transaction().setVisibility(l, false))
     }
 
-    /** Applies [t] together with the window's next picture. The window may hold on to it until then, so only we close it when it is refused. */
+    /**
+     * Applies [t] together with the window's next picture. The window may hold on to it until then, so only we close it
+     * when it is refused.
+     */
     private fun withNextPicture(t: SurfaceControl.Transaction) {
         if (root?.applyTransactionOnDraw(t) != true) t.use { it.apply() }
     }
 
     private fun goDirect() {
         val l = layer ?: return
-        if (direct || synchronized(lock) { latest == null }) {
+        if (!canGoDirect()) {
             if (!direct) postDelayed(settle, SETTLE_MS)
             return
         }
+        showLayerDirect(l)
+    }
+
+    private fun canGoDirect(): Boolean =
+        !direct && !synchronized(lock) { latest == null }
+
+    private fun showLayerDirect(l: SurfaceControl) {
         measurePose(pose)
         if (!pose.plain || !pose.same(seen)) return
         val sx = pose.box.width() / if (pose.sideways) spec.height else spec.width
@@ -580,22 +662,8 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
     }
 
     private fun showDirect(t: SurfaceControl.Transaction, l: SurfaceControl, sx: Float, sy: Float) {
-        if (!setBehind(t, l, root)) return
-        t.setOpaque(l, true)
-            .setPosition(l, pose.box.left, pose.box.top)
-            .setScale(l, sx, sy)
-            .setBufferTransform(l, pose.turn)
-            .setCrop(l, if (pose.sideways) Rect(0, 0, spec.height, spec.width) else Rect(0, 0, spec.width, spec.height))
-        if (!setCorners(t, l, pose.radius / sx)) return
-        // Static apps need not produce another picture. Send the last complete one first.
-        synchronized(lock) {
-            // Not possible with this one: the view goes on drawing, and the next picture may do.
-            if (!submit(l, latest ?: return)) {
-                wanting = true
-                return
-            }
-            feedLayer = true
-        }
+        if (!prepareDirectLayer(t, l, sx, sy)) return
+        if (!synchronized(lock) { submitLatest(l) }) return
         val ticket = ++reveal
         val requested = Pose().apply { set(pose) }
         // First the layer, hidden behind the drawn picture; the hole only once it is there.
@@ -615,17 +683,59 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
         t.apply()
     }
 
+    private fun prepareDirectLayer(t: SurfaceControl.Transaction, l: SurfaceControl, sx: Float, sy: Float): Boolean {
+        if (!setBehind(t, l, root)) return false
+        t.setOpaque(l, true)
+            .setPosition(l, pose.box.left, pose.box.top)
+            .setScale(l, sx, sy)
+            .setBufferTransform(l, pose.turn)
+            .setCrop(l, if (pose.sideways) Rect(0, 0, spec.height, spec.width) else Rect(0, 0, spec.width, spec.height))
+        return setCorners(t, l, pose.radius / sx)
+    }
+
+    /** Under lock. */
+    private fun submitLatest(l: SurfaceControl): Boolean {
+        val frame = latest ?: return false
+        val ok = submit(l, frame)
+        if (!ok) wanting = true else feedLayer = true
+        return ok
+    }
+
     // Measured before every picture of the window: made once, not each time.
     private val poseMatrix = Matrix()
-    private val poseValues = FloatArray(9)
+    private val poseValues = FloatArray(MATRIX_VALUES)
     private val poseCard = RectF()
     private val poseOwn = RectF()
+    private var poseOpaque = true
 
     private fun measurePose(out: Pose) {
         out.plain = false
         out.radius = 0f
         out.box.setEmpty()
         if (width <= 0 || !isShown) return
+        val card = tracePose(out)
+        val values = poseValues.also { poseMatrix.getValues(it) }
+        // Rounded corners fit only when the picture fills its card.
+        val fills = poseFillsCard(card, poseCard)
+        val a = values[Matrix.MSCALE_X]
+        val b = values[Matrix.MSCALE_Y]
+        val c = values[Matrix.MSKEW_X]
+        val d = values[Matrix.MSKEW_Y]
+        // A quarter turn comes with rounding errors, so "zero" and whole pixels are nearly so.
+        val upright = isUpright(a, b, c, d)
+        out.turn = poseTurn(a, b, c, d)
+        if (out.sideways) {
+            out.box.set(whole(out.box.left), whole(out.box.top), whole(out.box.right), whole(out.box.bottom))
+        }
+        out.radius = (card?.radius ?: 0f) * if (out.sideways) abs(d) else a
+        // The layer's corners are scaled with the picture: stretched one way, they turn oval.
+        val sx = out.box.width() / if (out.sideways) spec.height else spec.width
+        val sy = out.box.height() / if (out.sideways) spec.width else spec.height
+        val round = out.radius * abs(1f - sy / sx) < ROUND_TOLERANCE_PX
+        out.plain = isPosePlain(poseOpaque, fills, round, upright, out)
+    }
+
+    private fun tracePose(out: Pose): MaterialCardView? {
         val m = poseMatrix.apply { reset() }
         poseOwn.set(0f, 0f, width.toFloat(), height.toFloat())
         var card: MaterialCardView? = null
@@ -646,34 +756,34 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
             v = p
         }
         m.mapRect(out.box, poseOwn)
-        val values = poseValues.also { m.getValues(it) }
-        // Rounded corners fit only when the picture fills its card.
-        val fills = card == null || (near(cardBox.left, 0f) && near(cardBox.top, 0f) &&
-            near(cardBox.right, card.width.toFloat()) && near(cardBox.bottom, card.height.toFloat()))
-        val a = values[Matrix.MSCALE_X]
-        val b = values[Matrix.MSCALE_Y]
-        val c = values[Matrix.MSKEW_X]
-        val d = values[Matrix.MSKEW_Y]
-        // A quarter turn comes with rounding errors, so "zero" and whole pixels are nearly so.
-        val upright = a > 0f && b > 0f && c == 0f && d == 0f
+        poseOpaque = opaque
+        return card
+    }
+
+    private fun poseFillsCard(card: MaterialCardView?, cardBox: RectF): Boolean {
+        if (card == null) return true
+        val leftTop = near(cardBox.left, 0f) && near(cardBox.top, 0f)
+        return leftTop && near(cardBox.right, card.width.toFloat()) && near(cardBox.bottom, card.height.toFloat())
+    }
+
+    private fun isUpright(a: Float, b: Float, c: Float, d: Float): Boolean =
+        a > 0f && b > 0f && c == 0f && d == 0f
+
+    private fun poseTurn(a: Float, b: Float, c: Float, d: Float): Int {
         val right = near(a, 0f) && near(b, 0f) && c < 0f && d > 0f
         val left = near(a, 0f) && near(b, 0f) && c > 0f && d < 0f
-        out.turn = when {
+        return when {
             right -> SurfaceControl.BUFFER_TRANSFORM_ROTATE_90
             left -> SurfaceControl.BUFFER_TRANSFORM_ROTATE_270
             else -> SurfaceControl.BUFFER_TRANSFORM_IDENTITY
         }
-        if (out.sideways) out.box.set(whole(out.box.left), whole(out.box.top), whole(out.box.right), whole(out.box.bottom))
-        out.radius = (card?.radius ?: 0f) * if (out.sideways) abs(d) else a
-        // The layer's corners are scaled with the picture: stretched one way, they turn oval.
-        val sx = out.box.width() / if (out.sideways) spec.height else spec.width
-        val sy = out.box.height() / if (out.sideways) spec.width else spec.height
-        val round = out.radius * abs(1f - sy / sx) < 0.5f
-        out.plain = opaque && fills && round && (upright || out.sideways) && canLayer
     }
 
-    private fun near(a: Float, b: Float) = abs(a - b) < 0.001f
-    private fun whole(a: Float) = Math.round(a).toFloat().let { if (abs(a - it) < 0.01f) it else a }
+    private fun isPosePlain(opaque: Boolean, fills: Boolean, round: Boolean, upright: Boolean, out: Pose): Boolean =
+        opaque && fills && round && (upright || out.sideways) && canLayer
+
+    private fun near(a: Float, b: Float) = abs(a - b) < SCALE_TOLERANCE
+    private fun whole(a: Float) = Math.round(a).toFloat().let { if (abs(a - it) < WHOLE_PIXEL_TOLERANCE) it else a }
 
     /**
      * Chooses the picture this view draws. Before drawing, not in [onDraw]: a commit callback
@@ -719,21 +829,25 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
      */
     fun copyLater(on: Executor, then: (Bitmap?) -> Unit): Boolean {
         val f = synchronized(lock) { wake(); latest?.takeIf { it.keep() } } ?: return false
+        return copyFrameLater(on, then, f)
+    }
+
+    private fun copyFrameLater(on: Executor, then: (Bitmap?) -> Unit, f: Frame): Boolean {
         val b = try { f.buffer.fresh() } catch (_: Exception) { null }
         if (b == null) { f.drop(); return false }
-        try {
+        return try {
             on.execute {
                 val copy = try {
                     b.copy(Bitmap.Config.ARGB_8888, true)
                 } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } finally { b.recycle(); f.drop() }
                 context.mainExecutor.execute { then(copy) }
             }
+            true
         } catch (_: RejectedExecutionException) {
             b.recycle()
             f.drop()
-            return false
+            false
         }
-        return true
     }
 
     /**
@@ -743,16 +857,24 @@ internal class HybridPictureView(ctx: Context, private val spec: DisplaySpec) : 
     fun grab(w: Int, h: Int, readable: Boolean = true): Bitmap? {
         val f = synchronized(lock) { wake(); latest?.takeIf { it.keep() } } ?: return null
         return try {
-            val b = f.bitmap() ?: return null
-            if (readable && w == b.width && h == b.height) return b.copy(Bitmap.Config.ARGB_8888, true)
-            val p = Picture()
-            p.beginRecording(w, h).drawBitmap(b, null, Rect(0, 0, w, h), paint)
-            p.endRecording()
-            val small = Bitmap.createBitmap(p, w, h, Bitmap.Config.HARDWARE)
-            if (readable) small.copy(Bitmap.Config.ARGB_8888, true).also { small.recycle() } else small
+            copyFrame(f, w, h, readable)
         } finally {
             f.drop()
         }
+    }
+
+    private fun copyFrame(f: Frame, w: Int, h: Int, readable: Boolean): Bitmap? {
+        val b = f.bitmap() ?: return null
+        return if (readable && w == b.width && h == b.height) b.copy(Bitmap.Config.ARGB_8888, true)
+        else renderCopy(b, w, h, readable)
+    }
+
+    private fun renderCopy(b: Bitmap, w: Int, h: Int, readable: Boolean): Bitmap {
+        val p = Picture()
+        p.beginRecording(w, h).drawBitmap(b, null, Rect(0, 0, w, h), paint)
+        p.endRecording()
+        val small = Bitmap.createBitmap(p, w, h, Bitmap.Config.HARDWARE)
+        return if (readable) small.copy(Bitmap.Config.ARGB_8888, true).also { small.recycle() } else small
     }
 
     companion object {
@@ -843,11 +965,16 @@ internal class MoreRetryGuard(private val limit: Int = LIMIT) {
     /** True once [limit] fruitless looks in a row were seen; stays true until [reset]. */
     fun observe(more: Boolean, acquired: Boolean): Boolean {
         if (tripped) return true
-        if (!more || acquired) {
+        return if (more && !acquired) {
+            fruitless++
+            finishObserve()
+        } else {
             fruitless = 0
-            return false
+            false
         }
-        fruitless++
+    }
+
+    private fun finishObserve(): Boolean {
         if (fruitless < limit) return false
         tripped = true
         return true

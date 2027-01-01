@@ -90,31 +90,42 @@ class BottomNavigationLayoutTest {
 
                 repeat(menu.size()) { index ->
                     val menuItem = menu.getItem(index)
-                    val item = navigation.findViewById<View>(menuItem.itemId)
-                    assertNotNull("navigation item $index has a view", item)
-                    val label = visibleDescendants<TextView>(item!!)
-                        .firstOrNull { it.text.toString() == menuItem.title.toString() }
-                    assertNotNull("navigation item $index shows its label '${menuItem.title}'", label)
-                    val labelBounds = Rect()
-                    assertTrue("navigation item $index label is visible", label!!.getGlobalVisibleRect(labelBounds))
-                    assertEquals("navigation item $index label is not clipped", label.height, labelBounds.height())
-                    assertTrue(labelBounds.top >= navigationBounds.top)
-                    assertTrue(labelBounds.bottom <= navigationBounds.bottom)
-
-                    val icon = visibleDescendants<ImageView>(item).firstOrNull()
-                    assertNotNull("navigation item $index has a visible icon", icon)
-                    val iconBounds = Rect()
-                    assertTrue("navigation item $index icon is visible", icon!!.getGlobalVisibleRect(iconBounds))
-                    assertEquals("navigation item $index icon is not clipped", icon.height, iconBounds.height())
-                    assertTrue(
-                        "navigation item $index is centred: ${iconBounds.top}..${labelBounds.bottom} in $navigationBounds",
-                        abs((iconBounds.top + labelBounds.bottom) / 2 - navigationBounds.centerY()) <= tolerancePx
-                    )
-                    air += item.width - label.paint.measureText(label.text.toString()).toInt()
+                    air += itemGap(navigation, menuItem, index, navigationBounds, tolerancePx)
                 }
                 assertTrue("the gaps between the names are equal: $air", air.max() - air.min() <= 3)
             }
         }
+    }
+
+    private fun itemGap(
+        navigation: BottomNavigationView,
+        menuItem: android.view.MenuItem,
+        index: Int,
+        navigationBounds: Rect,
+        tolerancePx: Int
+    ): Int {
+        val item = navigation.findViewById<View>(menuItem.itemId)
+        assertNotNull("navigation item $index has a view", item)
+        val label = visibleDescendants<TextView>(item!!)
+            .firstOrNull { it.text.toString() == menuItem.title.toString() }
+        assertNotNull("navigation item $index shows its label '${menuItem.title}'", label)
+        val labelBounds = Rect()
+        assertTrue("navigation item $index label is visible", label!!.getGlobalVisibleRect(labelBounds))
+        assertEquals("navigation item $index label is not clipped", label.height, labelBounds.height())
+        assertTrue(labelBounds.top >= navigationBounds.top)
+        assertTrue(labelBounds.bottom <= navigationBounds.bottom)
+
+        val icon = visibleDescendants<ImageView>(item).firstOrNull()
+        assertNotNull("navigation item $index has a visible icon", icon)
+        val iconBounds = Rect()
+        assertTrue("navigation item $index icon is visible", icon!!.getGlobalVisibleRect(iconBounds))
+        assertEquals("navigation item $index icon is not clipped", icon.height, iconBounds.height())
+        assertTrue(
+            "navigation item $index is centred: ${iconBounds.top}..${labelBounds.bottom} in " +
+                "$navigationBounds",
+            abs((iconBounds.top + labelBounds.bottom) / 2 - navigationBounds.centerY()) <= tolerancePx
+        )
+        return item.width - label.paint.measureText(label.text.toString()).toInt()
     }
 
     @Test
@@ -403,7 +414,9 @@ class BottomNavigationLayoutTest {
     }
 
     /** Compares the title on the real screen with how the same tab looked before, and with the other tabs. */
-    private fun assertPageOnScreen(scenario: ActivityScenario<MainActivity>, menuId: Int, titles: HashMap<Int, IntArray>) {
+    private fun assertPageOnScreen(
+        scenario: ActivityScenario<MainActivity>, menuId: Int, titles: HashMap<Int, IntArray>
+    ) {
         val area = Rect()
         scenario.onActivity { activity ->
             assertDestinationState(activity, menuId)

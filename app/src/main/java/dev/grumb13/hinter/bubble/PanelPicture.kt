@@ -1,5 +1,9 @@
 package dev.grumb13.hinter.bubble
 
+private const val RED_SHIFT = 16
+private const val CHANNEL_MASK = 0xFF
+private const val GREEN_SHIFT = 8
+
 /**
  * Lab6b: does a panel frame show the app yet, or is it still black?
  *
@@ -22,9 +26,9 @@ object PanelPicture {
     /** True when any of the ARGB [pixels] has a colour channel above [minLevel]. */
     fun hasPicture(pixels: IntArray, minLevel: Int = MIN_LEVEL): Boolean {
         for (p in pixels) {
-            val r = (p shr 16) and 0xFF
-            val g = (p shr 8) and 0xFF
-            val b = p and 0xFF
+            val r = (p shr RED_SHIFT) and CHANNEL_MASK
+            val g = (p shr GREEN_SHIFT) and CHANNEL_MASK
+            val b = p and CHANNEL_MASK
             if (r > minLevel || g > minLevel || b > minLevel) return true
         }
         return false

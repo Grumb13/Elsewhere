@@ -1,5 +1,6 @@
 package dev.grumb13.hinter.bubble
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -7,10 +8,14 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.IOException
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+
+private const val PNG_QUALITY = 100
+private const val NAME_CHARS = 40
 
 /**
  * Saves a screenshot of a bubble app as a PNG in Pictures/Screenshots, next to
@@ -20,6 +25,14 @@ import java.util.TimeZone
 object ScreenshotSaver {
 
     const val FOLDER = "Screenshots"
+
+    private fun openOrThrow(resolver: ContentResolver, uri: Uri): OutputStream =
+        resolver.openOutputStream(uri) ?: throw IOException("no output stream")
+
+    private fun writePng(bitmap: Bitmap, out: OutputStream) {
+        val ok = out.use { bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
+        if (!ok) throw IOException("PNG encoding failed")
+    }
 
     fun save(ctx: Context, bitmap: Bitmap, label: String): Uri {
         val resolver = ctx.contentResolver
@@ -32,20 +45,18 @@ object ScreenshotSaver {
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values) ?: throw IOException("the media store refused the file")
         try {
-            val out = resolver.openOutputStream(uri) ?: throw IOException("no output stream")
-            out.use {
-                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("PNG encoding failed")
-            }
+            val out = openOrThrow(resolver, uri)
+            writePng(bitmap, out)
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
             return uri
-        } catch (e: Exception) {
+        } catch (expected: Exception) {
             try {
                 resolver.delete(uri, null, null)
             } catch (_: Exception) {
             }
-            throw e
+            throw expected
         }
     }
 
@@ -56,7 +67,7 @@ object ScreenshotSaver {
      */
     fun fileName(label: String, time: Date, zone: TimeZone = TimeZone.getDefault()): String {
         val app = label.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
-            .joinToString("").replace(Regex("_+"), "_").trim('_').take(40).ifEmpty { "app" }
+            .joinToString("").replace(Regex("_+"), "_").trim('_').take(NAME_CHARS).ifEmpty { "app" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).apply { timeZone = zone }.format(time)
         return "Elsewhere_${app}_$stamp.png"
     }

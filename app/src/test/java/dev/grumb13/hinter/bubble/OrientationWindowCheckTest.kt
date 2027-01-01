@@ -15,7 +15,8 @@ class OrientationWindowCheckTest {
             "Netflix [ACTIVITY] [960,0][1445,1080] visible=true; " +
             "StatusBar [STATUS_BAR] [0,0][2404,60] visible=true; " +
             "NavigationBar [NAVIGATION_BAR] [0,1044][2404,1080] visible=true"
-        val r = OrientationWindowCheck.evaluate(output, wantedLandscape = true, displayWidth = 2404, displayHeight = 1080)
+        val r =
+            OrientationWindowCheck.evaluate(output, wantedLandscape = true, displayWidth = 2404, displayHeight = 1080)
         assertTrue(r is OrientationWindowCheck.Result.Letterboxed)
         val l = r as OrientationWindowCheck.Result.Letterboxed
         assertEquals(485, l.frame.width)
@@ -28,7 +29,8 @@ class OrientationWindowCheckTest {
         // Portrait display 1080x2404; app stays landscape [0,910][1080,1494].
         val output = "GameActivity [ACTIVITY] [0,910][1080,1494] visible=true; " +
             "StatusBar [STATUS_BAR] [0,0][1080,60] visible=true"
-        val r = OrientationWindowCheck.evaluate(output, wantedLandscape = false, displayWidth = 1080, displayHeight = 2404)
+        val r =
+            OrientationWindowCheck.evaluate(output, wantedLandscape = false, displayWidth = 1080, displayHeight = 2404)
         assertTrue(r is OrientationWindowCheck.Result.Letterboxed)
         val l = r as OrientationWindowCheck.Result.Letterboxed
         assertEquals(1080, l.frame.width)
@@ -40,7 +42,8 @@ class OrientationWindowCheckTest {
     fun appWindowMatchingRequestedShapeIsConfirmed() {
         val output = "NotesActivity [ACTIVITY] [0,0][1080,2404] visible=true; " +
             "StatusBar [STATUS_BAR] [0,0][1080,60] visible=true"
-        val r = OrientationWindowCheck.evaluate(output, wantedLandscape = false, displayWidth = 1080, displayHeight = 2404)
+        val r =
+            OrientationWindowCheck.evaluate(output, wantedLandscape = false, displayWidth = 1080, displayHeight = 2404)
         assertTrue(r is OrientationWindowCheck.Result.Matches)
         assertEquals(1080, (r as OrientationWindowCheck.Result.Matches).frame.width)
     }
@@ -48,7 +51,8 @@ class OrientationWindowCheckTest {
     @Test
     fun fullDisplayLandscapeMatchIsConfirmed() {
         val output = "PlayerActivity [ACTIVITY] [0,0][2404,1080] visible=true"
-        val r = OrientationWindowCheck.evaluate(output, wantedLandscape = true, displayWidth = 2404, displayHeight = 1080)
+        val r =
+            OrientationWindowCheck.evaluate(output, wantedLandscape = true, displayWidth = 2404, displayHeight = 1080)
         assertTrue(r is OrientationWindowCheck.Result.Matches)
     }
 
@@ -72,13 +76,16 @@ class OrientationWindowCheckTest {
         // A portrait dialog inside a landscape display is not the main app window.
         val output = "Dialog [APPLICATION] [800,300][1100,900] visible=true; " +
             "MainActivity [ACTIVITY] [0,0][2404,1080] visible=true"
-        val r = OrientationWindowCheck.evaluate(output, wantedLandscape = true, displayWidth = 2404, displayHeight = 1080)
+        val r =
+            OrientationWindowCheck.evaluate(output, wantedLandscape = true, displayWidth = 2404, displayHeight = 1080)
         assertTrue(r is OrientationWindowCheck.Result.Matches)
         assertEquals("MainActivity", (r as OrientationWindowCheck.Result.Matches).frame.name)
 
         // If only the small popup is present it is not letterboxed as the main window.
         val onlyPopup = "Dialog [APPLICATION] [800,300][1100,900] visible=true"
-        assertTrue(OrientationWindowCheck.evaluate(onlyPopup, true, 2404, 1080) is OrientationWindowCheck.Result.Unknown)
+        assertTrue(
+            OrientationWindowCheck.evaluate(onlyPopup, true, 2404, 1080) is OrientationWindowCheck.Result.Unknown
+        )
     }
 
     @Test

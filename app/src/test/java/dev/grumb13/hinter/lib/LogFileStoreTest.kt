@@ -79,7 +79,9 @@ class LogFileStoreTest {
             val backupLen = File(dir, "app.log.1").takeIf { it.exists() }?.length() ?: 0L
             assertTrue("current file exceeded maxBytes ($currentLen)", currentLen <= maxBytes + 80)
             assertTrue("backup file exceeded maxBytes ($backupLen)", backupLen <= maxBytes + 80)
-            assertTrue("total exceeded 2*maxBytes (${currentLen + backupLen})", currentLen + backupLen <= maxBytes * 2 + 80)
+            assertTrue(
+                "total exceeded 2*maxBytes (${currentLen + backupLen})", currentLen + backupLen <= maxBytes * 2 + 80
+            )
         }
     }
 }

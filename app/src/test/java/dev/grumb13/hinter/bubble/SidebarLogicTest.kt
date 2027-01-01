@@ -103,24 +103,36 @@ class SidebarLogicTest {
 
     @Test
     fun ringShowsSleepFirstThenShownThenSpeed() {
-        val asleep = SidebarRing.of(shown = true, displayState = Display.STATE_OFF, fps = 50.0, capped = false, hz = 60f, awake = false)
+        val asleep = SidebarRing.of(
+            RingSpec(
+                shown = true, displayState = Display.STATE_OFF, fps = 50.0, capped = false, hz = 60f, awake = false
+            )
+        )
         assertEquals(RingKind.ASLEEP, asleep.kind)
         assertNull(asleep.fps)
-        assertEquals(RingKind.SHOWN, SidebarRing.of(true, Display.STATE_ON, null, false, 60f, true).kind)
-        val live = SidebarRing.of(false, Display.STATE_ON, 30.0, false, 60f, false)
+        assertEquals(RingKind.SHOWN, SidebarRing.of(RingSpec(true, Display.STATE_ON, null, false, 60f, true)).kind)
+        val live = SidebarRing.of(RingSpec(false, Display.STATE_ON, 30.0, false, 60f, false))
         assertEquals(RingKind.LIVE, live.kind)
         assertEquals(0.5f, live.fill, 0.001f)
         assertEquals(30, live.fps)
-        val capped = SidebarRing.of(false, Display.STATE_ON, 29.6, true, 60f, false)
+        val capped = SidebarRing.of(RingSpec(false, Display.STATE_ON, 29.6, true, 60f, false))
         assertEquals(RingKind.CAPPED, capped.kind)
         assertEquals(30, capped.fps)
     }
 
     @Test
     fun ringFillIsClampedAndUnknownSpeedIsFull() {
-        assertEquals(SidebarRing.MIN_FILL, SidebarRing.of(false, Display.STATE_ON, 0.0, false, 60f, false).fill, 0.001f)
-        assertEquals(1f, SidebarRing.of(false, Display.STATE_ON, 200.0, false, 60f, false).fill, 0.001f)
-        val unknown = SidebarRing.of(false, null, null, false, 0f, false)
+        assertEquals(
+            SidebarRing.MIN_FILL,
+            SidebarRing.of(RingSpec(false, Display.STATE_ON, 0.0, false, 60f, false)).fill,
+            0.001f
+        )
+        assertEquals(
+            1f,
+            SidebarRing.of(RingSpec(false, Display.STATE_ON, 200.0, false, 60f, false)).fill,
+            0.001f
+        )
+        val unknown = SidebarRing.of(RingSpec(false, null, null, false, 0f, false))
         assertEquals(1f, unknown.fill, 0.001f)
         assertNull(unknown.fps)
     }

@@ -7,13 +7,17 @@ import java.util.Calendar
 class LogExportTest {
 
     private val tapLine = mapOf(
-        "2026-12-19 10:00:00.000|i" to "[Bubble] tap 3/40 on display 12 at (812, 2401) of 1440x3120: DOWN=ok (3 ms), UP=ok (2 ms)"
+        "2026-12-19 10:00:00.000|i" to "[Bubble] tap 3/40 on display 12 at (812, 2401) of 1440x3120: DOWN=ok (3 ms), " +
+            "UP=ok (2 ms)"
     )
 
     @Test
     fun individualLinesFollowTheCurrentSharingChoice() {
         val raw = tapLine.values.single()
-        assertEquals("[Bubble] tap 3/40 on display 12 (1440x3120): DOWN=ok (3 ms), UP=ok (2 ms)", LogExport.forSharing(raw, false))
+        assertEquals(
+            "[Bubble] tap 3/40 on display 12 (1440x3120): DOWN=ok (3 ms), UP=ok (2 ms)",
+            LogExport.forSharing(raw, false)
+        )
         assertEquals(raw, LogExport.forSharing(raw, true))
     }
 
@@ -30,7 +34,8 @@ class LogExportTest {
     fun tapPositionsStayOnlyWhenAskedFor() {
         val text = LogExport.format(tapLine, "", tapPositions = true)
         assertEquals(
-            "2026-12-19 10:00:00.000 I [Bubble] tap 3/40 on display 12 at (812, 2401) of 1440x3120: DOWN=ok (3 ms), UP=ok (2 ms)\n",
+            "2026-12-19 10:00:00.000 I [Bubble] tap 3/40 on display 12 at (812, 2401) of 1440x3120: DOWN=ok (3 ms), " +
+                "UP=ok (2 ms)\n",
             text
         )
     }

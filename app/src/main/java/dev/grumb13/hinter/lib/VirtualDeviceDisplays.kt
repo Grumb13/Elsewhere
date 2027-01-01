@@ -13,6 +13,12 @@ import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+private const val FLAG_ANSWER_CHARS = 80
+private const val CREATE_DISPLAY_ARGS = 3
+private const val ERROR_CHARS = 160
+private const val COMMAND_TIMEOUT_S = 10L
+private const val READER_JOIN_MS = 1000L
+
 /**
  * Anti-sleep (the moon) on phones that keep every bubble display in the phone
  * screen's power group, so the bubble sleeps with the screen.
@@ -91,12 +97,19 @@ object VirtualDeviceDisplays {
     ): Pair<Boolean, String> {
         // 1.7.0: every plain display counts, not only the first one that answers.
         val seen = ourDisplays.filterNot { isDeviceDisplay(it) }.mapNotNull { id -> group(id)?.let { id to it } }
-        seen.firstOrNull { it.second == 0 }?.let { (id, _) -> return true to "display $id is in group 0" }
-        seen.firstOrNull()?.let { (id, g) -> return false to "display $id is in group $g" }
-        val flag = separateTimeouts().trim()
-        return when (flag) {
-            "true", "false" -> (flag == "true") to "no display to look at; separate_timeouts=$flag"
-            else -> false to "no display to look at; separate_timeouts unreadable (${flag.lineSequence().firstOrNull().orEmpty().take(80)})"
+        val inGroupZero = seen.firstOrNull { it.second == 0 }
+        val firstSeen = seen.firstOrNull()
+        return when {
+            inGroupZero != null -> true to "display ${inGroupZero.first} is in group 0"
+            firstSeen != null -> false to "display ${firstSeen.first} is in group ${firstSeen.second}"
+            else -> {
+                val flag = separateTimeouts().trim()
+                when (flag) {
+                    "true", "false" -> (flag == "true") to "no display to look at; separate_timeouts=$flag"
+                    else -> false to "no display to look at; separate_timeouts unreadable " +
+                        "(${flag.lineSequence().firstOrNull().orEmpty().take(FLAG_ANSWER_CHARS)})"
+                }
+            }
         }
     }
 
@@ -112,10 +125,16 @@ object VirtualDeviceDisplays {
     fun deviceFlagTries(flags: Int): List<Int> =
         listOf(deviceFlags(flags), deviceFlags(flags) and (FLAG_TRUSTED or FLAG_OWN_FOCUS).inv()).distinct()
 
+    /** What a VirtualDevice display is created with, apart from the optional cutout. */
+    class VirtualDeviceSpec(
+        val name: String, val width: Int, val height: Int, val dpi: Int,
+        val surface: Surface, val flags: Int
+    )
+
     /** Creates a display through a VirtualDevice; throws with the reason when it cannot. */
     @SuppressLint("WrongConstant", "NewApi")
     fun create(
-        name: String, width: Int, height: Int, dpi: Int, surface: Surface, flags: Int, cutout: DisplayCutout?
+        spec: VirtualDeviceSpec, cutout: DisplayCutout?
     ): Pair<VirtualDisplay, String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             throw UnsupportedOperationException("VirtualDevice displays need Android 14+")
@@ -124,36 +143,43 @@ object VirtualDeviceDisplays {
         val vdm = manager()
         val device = try {
             newDevice(vdm, assoc)
-        } catch (t: Throwable) {
+        } catch (expected: Throwable) {
             // The association may have been revoked meanwhile: look it up again next time.
             cachedAssociation = null
-            throw unwrap(t)
+            throw unwrap(expected)
         }
+        return createOnDevice(device, assoc, spec, cutout)
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun createOnDevice(
+        device: Any, assoc: Int, spec: VirtualDeviceSpec, cutout: DisplayCutout?
+    ): Pair<VirtualDisplay, String> {
         try {
-            val b = VirtualDisplayConfig.Builder(name, width, height, dpi)
-                .setFlags(deviceFlags(flags))
-                .setSurface(surface)
+            val b = VirtualDisplayConfig.Builder(spec.name, spec.width, spec.height, spec.dpi)
+                .setFlags(deviceFlags(spec.flags))
+                .setSurface(spec.surface)
             var cut = "no cutout"
             if (cutout != null) {
                 cut = try {
                     b.javaClass.getMethod("setDisplayCutout", DisplayCutout::class.java).invoke(b, cutout)
                     "cutout requested"
-                } catch (e: Throwable) {
-                    "cutout not set (${e.javaClass.simpleName})"
+                } catch (expected: Throwable) {
+                    "cutout not set (${expected.javaClass.simpleName})"
                 }
             }
             val create = device.javaClass.methods.first {
-                it.name == "createVirtualDisplay" && it.parameterTypes.size == 3 &&
+                it.name == "createVirtualDisplay" && it.parameterTypes.size == CREATE_DISPLAY_ARGS &&
                     it.parameterTypes[0] == VirtualDisplayConfig::class.java
             }
             val vd = create.invoke(device, b.build(), null, null) as? VirtualDisplay
-                ?: throw IllegalStateException("VirtualDevice returned no display")
+                ?: error("VirtualDevice returned no display")
             val id = vd.display.displayId
             devices[id] = device
             return vd to "VIRTUAL_DEVICE association=$assoc group=${groupOf(id) ?: "?"} $cut"
-        } catch (t: Throwable) {
+        } catch (expected: Throwable) {
             closeQuietly(device)
-            throw unwrap(t)
+            throw unwrap(expected)
         }
     }
 
@@ -183,24 +209,35 @@ object VirtualDeviceDisplays {
         // help text also lists --mac-address/--profile, so that form is tried second.
         val tries = listOf(
             arrayOf("/system/bin/cmd", "companiondevice", "associate", "0", SHELL, MAC, PROFILE),
-            arrayOf("/system/bin/cmd", "companiondevice", "associate", "0", SHELL, "--mac-address", MAC, "--profile", PROFILE),
+            arrayOf(
+                "/system/bin/cmd",
+                "companiondevice",
+                "associate",
+                "0",
+                SHELL,
+                "--mac-address",
+                MAC,
+                "--profile",
+                PROFILE
+            ),
         )
         val errors = ArrayList<String>()
         for (argv in tries) {
-            val out = run(*argv)
+            val out = runAll(argv.asList())
             parseAssociationId(run("/system/bin/cmd", "companiondevice", "list", "0"))?.let {
                 Log.i(TAG, "created the shell's $PROFILE association $it")
                 return it
             }
-            errors += out.lineSequence().firstOrNull { it.contains("Exception") }?.take(160) ?: out.take(160)
+            errors += out.lineSequence().firstOrNull { it.contains("Exception") }?.take(ERROR_CHARS)
+                ?: out.take(ERROR_CHARS)
         }
-        throw IllegalStateException("no companion association: ${errors.joinToString(" / ")}")
+        error("no companion association: ${errors.joinToString(" / ")}")
     }
 
     private fun manager(): Any {
         val sm = Class.forName("android.os.ServiceManager")
         val binder = sm.getMethod("getService", String::class.java).invoke(null, "virtualdevice") as? IBinder
-            ?: throw IllegalStateException("no virtualdevice service")
+            ?: error("no virtualdevice service")
         val svc = Class.forName("android.companion.virtual.IVirtualDeviceManager\$Stub")
             .getMethod("asInterface", IBinder::class.java).invoke(null, binder)
         val vdmClass = Class.forName("android.companion.virtual.VirtualDeviceManager")
@@ -222,22 +259,24 @@ object VirtualDeviceDisplays {
         val paramsClass = Class.forName("android.companion.virtual.VirtualDeviceParams")
         return vdm.javaClass.getMethod("createVirtualDevice", Int::class.javaPrimitiveType, paramsClass)
             .invoke(vdm, association, params)
-            ?: throw IllegalStateException("VirtualDeviceManager returned no device")
+            ?: error("VirtualDeviceManager returned no device")
     }
 
     private fun closeQuietly(device: Any) {
         try {
             device.javaClass.getMethod("close").invoke(device)
-        } catch (e: Throwable) {
-            Log.w(TAG, "closing a VirtualDevice failed: ${unwrap(e).message}")
+        } catch (expected: Throwable) {
+            Log.w(TAG, "closing a VirtualDevice failed: ${unwrap(expected).message}")
         }
     }
 
     private fun unwrap(t: Throwable): Throwable = (t as? InvocationTargetException)?.targetException ?: t
 
     /** Runs a fixed command of this file with a time limit; stdout and stderr together. */
-    private fun run(vararg argv: String): String = try {
-        val p = ProcessBuilder(*argv).redirectErrorStream(true).start()
+    private fun run(vararg argv: String): String = runAll(argv.asList())
+
+    private fun runAll(argv: List<String>): String = try {
+        val p = ProcessBuilder(argv).redirectErrorStream(true).start()
         p.outputStream.close()
         val out = StringBuilder()
         val reader = Thread {
@@ -246,10 +285,10 @@ object VirtualDeviceDisplays {
             } catch (_: Exception) {
             }
         }.apply { isDaemon = true; start() }
-        if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly()
-        reader.join(1000)
+        if (!p.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS)) p.destroyForcibly()
+        reader.join(READER_JOIN_MS)
         synchronized(out) { out.toString() }
-    } catch (e: Exception) {
-        "Error: ${e.message}"
+    } catch (expected: Exception) {
+        "Error: ${expected.message}"
     }
 }

@@ -11,9 +11,14 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.get
+import androidx.core.view.isNotEmpty
 import androidx.core.view.size
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import kotlin.math.ceil
+
+private const val MARK_RADIUS_DP = 14f
+private const val MARK_HALF_WIDTH_DP = 25
+private const val MARK_HALF_HEIGHT_DP = 16
 
 /**
  * The bottom menu with the same gap between all names. Material gives every item the same
@@ -34,7 +39,7 @@ class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     fun shine(glow: Glow) {
         elevation = 0f
         background = glow.dock()
-        mark = glow.frame(context, 14f, 0f, 0f)
+        mark = glow.frame(context, MARK_RADIUS_DP, 0f, 0f)
         glow.marked(ContextCompat.getColor(context, R.color.glass_nav_content)).let {
             itemIconTintList = it
             itemTextColor = it
@@ -53,8 +58,8 @@ class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val density = resources.displayMetrics.density
             val x = iconBounds.centerX()
             val y = iconBounds.centerY()
-            val halfWidth = minOf((25 * density).toInt(), item.width / 2)
-            val halfHeight = (16 * density).toInt()
+            val halfWidth = minOf((MARK_HALF_WIDTH_DP * density).toInt(), item.width / 2)
+            val halfHeight = (MARK_HALF_HEIGHT_DP * density).toInt()
             it.setBounds(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight)
             it.draw(canvas)
         }
@@ -65,8 +70,7 @@ class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         val row = getChildAt(0) as? ViewGroup ?: return
-        val labels = List(row.childCount) { descendant(row.getChildAt(it), TextView::class.java) ?: return }
-        if (labels.isEmpty()) return
+        val labels = roleLabels(row) ?: return
         val height = MeasureSpec.makeMeasureSpec(row.measuredHeight, MeasureSpec.EXACTLY)
         itemWidths(labels.map { ceil(it.paint.measureText(it.text.toString())).toInt() }, row.measuredWidth)
             .forEachIndexed { i, width ->
@@ -74,12 +78,30 @@ class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
     }
 
-    private fun <T : View> descendant(view: View, type: Class<T>): T? {
-        if (type.isInstance(view)) return type.cast(view)
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) descendant(view.getChildAt(i), type)?.let { return it }
+    private fun roleLabels(row: ViewGroup): List<TextView>? {
+        val labels = ArrayList<TextView>(row.childCount)
+        var complete = row.isNotEmpty()
+        for (i in 0 until row.childCount) {
+            val tv = descendant(row.getChildAt(i), TextView::class.java)
+            if (tv == null) {
+                complete = false
+                break
+            }
+            labels += tv
         }
-        return null
+        return if (complete) labels else null
+    }
+
+    private fun <T : View> descendant(view: View, type: Class<T>): T? {
+        var found: T? = if (type.isInstance(view)) type.cast(view) else null
+        if (found == null && view is ViewGroup) {
+            var i = 0
+            while (i < view.childCount && found == null) {
+                found = descendant(view.getChildAt(i), type)
+                i++
+            }
+        }
+        return found
     }
 
     companion object {
@@ -87,7 +109,9 @@ class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         fun itemWidths(names: List<Int>, room: Int): List<Int> {
             val left = room - names.sum()
             return names.mapIndexed { i, name ->
-                (name + Math.floorDiv(left * (i + 1), names.size) - Math.floorDiv(left * i, names.size)).coerceAtLeast(0)
+                (
+                    name + Math.floorDiv(left * (i + 1), names.size) - Math.floorDiv(left * i, names.size)
+                ).coerceAtLeast(0)
             }
         }
     }

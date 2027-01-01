@@ -14,6 +14,9 @@ import android.view.Surface
 import dev.grumb13.hinter.bubble.FrameStats
 import java.util.concurrent.atomic.AtomicBoolean
 
+private const val MS_PER_SECOND = 1000.0
+private const val SEGMENT_MIN_MS = 5000
+
 /**
  * A surface that a minimized app's VirtualDisplay can keep rendering into.
  *
@@ -80,7 +83,7 @@ class ImageReaderConsumer(
         val now = SystemClock.elapsedRealtime()
         val f = frames
         val ms = now - lookedAt
-        val fps = if (ms > 0) (f - lookedFrames) * 1000.0 / ms else 0.0
+        val fps = if (ms > 0) (f - lookedFrames) * MS_PER_SECOND / ms else 0.0
         lookedFrames = f
         lookedAt = now
         lastWindowMs = ms
@@ -90,7 +93,7 @@ class ImageReaderConsumer(
     /** Milliseconds this reader has been draining, and the frames per second it received. */
     fun rate(): Pair<Long, Double> {
         val ms = SystemClock.elapsedRealtime() - startedAt
-        return ms to (if (ms > 0) frames * 1000.0 / ms else 0.0)
+        return ms to (if (ms > 0) frames * MS_PER_SECOND / ms else 0.0)
     }
 
     // A segment belongs to one requested cap and phone power state, not the game itself.
@@ -105,7 +108,7 @@ class ImageReaderConsumer(
         val count = frames
         val ms = now - segmentAt
         val previous = segmentLabel
-        val rate = (count - segmentFrames) * 1000.0 / ms.coerceAtLeast(1L)
+        val rate = (count - segmentFrames) * MS_PER_SECOND / ms.coerceAtLeast(1L)
         val pacing = takePacing()
         segmentLabel = label
         segmentAt = now
@@ -113,11 +116,15 @@ class ImageReaderConsumer(
         lookedAt = now
         lookedFrames = count
         lastWindowMs = 0L
-        if (previous == null || ms < 5000) return null
-        val line = java.lang.String.format(
-            java.util.Locale.ROOT, "reader received %.1f fps over %.1f s (%s)", rate, ms / 1000.0, previous)
-        val detail = pacing?.let { FrameStats.describe(it, System.currentTimeMillis(), System.nanoTime()) }
-        return if (detail == null) line else "$line; $detail"
+        val result = if (previous == null || ms < SEGMENT_MIN_MS) {
+            null
+        } else {
+            val line = java.lang.String.format(
+                java.util.Locale.ROOT, "reader received %.1f fps over %.1f s (%s)", rate, ms / MS_PER_SECOND, previous)
+            val detail = pacing?.let { FrameStats.describe(it, System.currentTimeMillis(), System.nanoTime()) }
+            if (detail == null) line else "$line; $detail"
+        }
+        return result
     }
 
     /** Debug: pacing measured at the reader since the previous call ([FrameStats.snapshot]); starts over. */
@@ -149,9 +156,9 @@ class ImageReaderConsumer(
                         kotlinFrames++
                         kotlinStats?.let { synchronized(it) { it.onFrame(System.nanoTime(), image.timestamp) } }
                     }
-                } catch (e: Exception) {
+                } catch (expected: Exception) {
                     if (!stopped.get()) kotlinErrors++
-                    if (!stopped.get()) Log.i(TAG, "$logName drain skipped: ${e.message}")
+                    if (!stopped.get()) Log.i(TAG, "$logName drain skipped: ${expected.message}")
                 }
             }, worker ?: drainHandler)
             reader = r
@@ -167,35 +174,36 @@ class ImageReaderConsumer(
 
     override fun stop() {
         if (!stopped.compareAndSet(false, true)) return
-        if (native != null) {
+        val nativeReader = native
+        if (nativeReader != null) {
             drainHandler.post {
                 kotlinFrames = frames
                 kotlinErrors = errors
                 try {
-                    native.output.release()
+                    nativeReader.output.release()
                 } finally {
-                    RustReader.close(native.id)
+                    RustReader.close(nativeReader.id)
                 }
             }
-            return
-        }
-        val r = reader ?: return
-        reader = null
-        val closeReader = Runnable {
-            try {
-                // Detach the listener and close on the drain thread so no callback
-                // can ever race ImageReader.close().
-                r.setOnImageAvailableListener(null, null)
-                r.close()
-            } catch (e: Exception) {
-                Log.i(TAG, "$logName release: ${e.message}")
-            }
-        }
-        val handler = worker ?: drainHandler
-        if (Looper.myLooper() == handler.looper) {
-            closeReader.run()
         } else {
-            handler.post(closeReader)
+            val r = reader ?: return
+            reader = null
+            val closeReader = Runnable {
+                try {
+                    // Detach the listener and close on the drain thread so no callback
+                    // can ever race ImageReader.close().
+                    r.setOnImageAvailableListener(null, null)
+                    r.close()
+                } catch (expected: Exception) {
+                    Log.i(TAG, "$logName release: ${expected.message}")
+                }
+            }
+            val handler = worker ?: drainHandler
+            if (Looper.myLooper() == handler.looper) {
+                closeReader.run()
+            } else {
+                handler.post(closeReader)
+            }
         }
     }
 

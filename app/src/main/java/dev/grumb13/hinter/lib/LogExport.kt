@@ -1,11 +1,13 @@
 package dev.grumb13.hinter.lib
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.IOException
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,6 +71,9 @@ object LogExport {
     fun fileName(time: Date): String =
         "Elsewhere_log_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(time)}.txt"
 
+    private fun openOrThrow(resolver: ContentResolver, uri: Uri): OutputStream =
+        resolver.openOutputStream(uri) ?: throw IOException("no output stream")
+
     /** Writes [text] to Download/<fileName(time)> and returns its content uri. */
     fun save(ctx: Context, text: String, time: Date): Uri {
         val resolver = ctx.contentResolver
@@ -81,18 +86,18 @@ object LogExport {
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values) ?: throw IOException("the media store refused the file")
         try {
-            val out = resolver.openOutputStream(uri) ?: throw IOException("no output stream")
+            val out = openOrThrow(resolver, uri)
             out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
             return uri
-        } catch (e: Exception) {
+        } catch (expected: Exception) {
             try {
                 resolver.delete(uri, null, null)
             } catch (_: Exception) {
             }
-            throw e
+            throw expected
         }
     }
 }

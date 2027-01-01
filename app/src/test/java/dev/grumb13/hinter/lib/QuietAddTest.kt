@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+private typealias Row = QuietAdd.Other
+
 class QuietAddTest {
     private val vd = 81
 
@@ -69,18 +71,15 @@ class QuietAddTest {
     private val home = 2
     private val recents = 3
 
-    /** getRunningTasks order: visible tasks first, then the hidden ones of each display top to bottom. */
-    private fun o(id: Int, display: Int, visible: Boolean?, type: Int?, pkg: String, parent: Int? = -1) =
-        QuietAdd.Other(id, display, visible, parent, type, pkg)
-
+    /** One running task as getRunningTasks reports it: (id, display, visible, parent, type, pkg). */
     /** Lab4 video 19:03: Hermes under the game went grey and slid in; it must come forward first. */
     @Test
     fun ordinaryAppUnderAVisibleOneComesForwardFirst() {
         val u = QuietAdd.under(
             listOf(
-                o(8901, 0, true, standard, "com.habby.souls"),
-                o(8622, 0, false, standard, "com.m57.hermescontrol"),
-                o(8440, 0, false, home, "bitpit.launcher"),
+                Row(8901, 0, true, -1, standard, "com.habby.souls"),
+                Row(8622, 0, false, -1, standard, "com.m57.hermescontrol"),
+                Row(8440, 0, false, -1, home, "bitpit.launcher"),
             ),
             picked = 8901, display = 0
         )
@@ -92,11 +91,11 @@ class QuietAddTest {
     fun theFirstHiddenTaskOfTheSameDisplayIsTheOneUnderIt() {
         val u = QuietAdd.under(
             listOf(
-                o(50, vd, true, standard, "on.the.bubble"),       // visible on another display
-                o(8901, 0, true, standard, "com.habby.souls"),
-                o(60, vd, false, standard, "hidden.on.the.bubble"), // hidden, other display, listed earlier
-                o(8622, 0, false, standard, "com.m57.hermescontrol"),
-                o(8700, 0, false, standard, "further.down"),
+                Row(50, vd, true, -1, standard, "on.the.bubble"),       // visible on another display
+                Row(8901, 0, true, -1, standard, "com.habby.souls"),
+                Row(60, vd, false, -1, standard, "hidden.on.the.bubble"), // hidden, other display, earlier
+                Row(8622, 0, false, -1, standard, "com.m57.hermescontrol"),
+                Row(8700, 0, false, -1, standard, "further.down"),
             ),
             picked = 8901, display = 0
         )
@@ -107,7 +106,10 @@ class QuietAddTest {
     @Test
     fun homeUnderItKeepsTodaysPath() {
         val u = QuietAdd.under(
-            listOf(o(8901, 0, true, standard, "com.habby.souls"), o(8440, 0, false, home, "bitpit.launcher")),
+            listOf(
+                Row(8901, 0, true, -1, standard, "com.habby.souls"),
+                Row(8440, 0, false, -1, home, "bitpit.launcher"),
+            ),
             picked = 8901, display = 0
         )
         assertNull(u.taskId)
@@ -116,8 +118,21 @@ class QuietAddTest {
 
     @Test
     fun recentsOrUnknownTypeUnderItKeepsTodaysPath() {
-        assertNull(QuietAdd.under(listOf(o(1, 0, true, standard, "a"), o(2, 0, false, recents, "r")), 1, 0).taskId)
-        val u = QuietAdd.under(listOf(o(1, 0, true, standard, "a"), o(2, 0, false, null, "x")), 1, 0)
+        val recentsUnder = QuietAdd.under(
+            listOf(
+                Row(1, 0, true, -1, standard, "a"),
+                Row(2, 0, false, -1, recents, "r"),
+            ),
+            1, 0
+        )
+        assertNull(recentsUnder.taskId)
+        val u = QuietAdd.under(
+            listOf(
+                Row(1, 0, true, -1, standard, "a"),
+                Row(2, 0, false, -1, null, "x"),
+            ),
+            1, 0
+        )
         assertNull(u.taskId)
         assertEquals("type ? under it (x)", u.why)
     }
@@ -125,7 +140,10 @@ class QuietAddTest {
     @Test
     fun aHiddenAppNeedsNothingFirst() {
         val u = QuietAdd.under(
-            listOf(o(8622, 0, true, standard, "com.m57.hermescontrol"), o(8901, 0, false, standard, "com.habby.souls")),
+            listOf(
+                Row(8622, 0, true, -1, standard, "com.m57.hermescontrol"),
+                Row(8901, 0, false, -1, standard, "com.habby.souls"),
+            ),
             picked = 8901, display = 0
         )
         assertNull(u.taskId)
@@ -136,9 +154,9 @@ class QuietAddTest {
     fun anotherVisibleTaskOnTheDisplayKeepsTodaysPath() {
         val u = QuietAdd.under(
             listOf(
-                o(8901, 0, true, standard, "com.habby.souls"),
-                o(77, 0, true, standard, "a.pip.app"),
-                o(8622, 0, false, standard, "com.m57.hermescontrol"),
+                Row(8901, 0, true, -1, standard, "com.habby.souls"),
+                Row(77, 0, true, -1, standard, "a.pip.app"),
+                Row(8622, 0, false, -1, standard, "com.m57.hermescontrol"),
             ),
             picked = 8901, display = 0
         )
@@ -149,11 +167,17 @@ class QuietAddTest {
     @Test
     fun nestedOrMissingTaskUnderItKeepsTodaysPath() {
         val nested = QuietAdd.under(
-            listOf(o(1, 0, true, standard, "a"), o(2, 0, false, standard, "b", parent = 9)), 1, 0
+            listOf(
+                Row(1, 0, true, -1, standard, "a"),
+                Row(2, 0, false, 9, standard, "b"),
+            ),
+            1, 0
         )
         assertNull(nested.taskId)
         assertEquals("task 2 under it sits in root 9", nested.why)
-        assertEquals("nothing under it", QuietAdd.under(listOf(o(1, 0, true, standard, "a")), 1, 0).why)
-        assertEquals("task 1 not on display 0", QuietAdd.under(listOf(o(1, vd, true, standard, "a")), 1, 0).why)
+        val missing = QuietAdd.under(listOf(Row(1, 0, true, -1, standard, "a")), 1, 0)
+        assertEquals("nothing under it", missing.why)
+        val onVd = QuietAdd.under(listOf(Row(1, vd, true, -1, standard, "a")), 1, 0)
+        assertEquals("task 1 not on display 0", onVd.why)
     }
 }

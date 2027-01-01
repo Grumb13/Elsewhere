@@ -11,6 +11,18 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.core.graphics.createBitmap
 
+private const val COLOR_SAMPLE_SIZE_PX = 24
+private const val ALPHA_SHIFT = 24
+private const val MIN_OPAQUE_ALPHA = 160
+private const val RED_SHIFT = 16
+private const val CHANNEL_MASK = 0xFF
+private const val GREEN_SHIFT = 8
+private const val MIN_CHROMA_SPREAD = 24
+private const val MIN_COLOR_PIXELS = 8
+private const val HSV_ARRAY_SIZE = 3
+private const val MIN_COLOR_SATURATION = 0.45f
+private const val MIN_COLOR_VALUE = 0.75f
+
 /** Lab 9: the Android side of [LookSettings] - the palette from the phone's state, app colours, motion. */
 object LookAndroid {
 
@@ -52,35 +64,42 @@ object LookAndroid {
     fun appColor(icon: Drawable?): Int? {
         if (icon == null) return null
         return try {
-            val size = 24
-            val bmp = createBitmap(size, size)
-            val c = Canvas(bmp)
-            val d = icon.constantState?.newDrawable()?.mutate() ?: icon
-            d.setBounds(0, 0, size, size)
-            d.draw(c)
-            var r = 0L
-            var g = 0L
-            var b = 0L
-            var n = 0
-            val px = IntArray(size * size)
-            bmp.getPixels(px, 0, size, 0, 0, size, size)
-            bmp.recycle()
-            for (p in px) {
-                if ((p ushr 24) < 160) continue
-                val pr = (p shr 16) and 0xFF
-                val pg = (p shr 8) and 0xFF
-                val pb = p and 0xFF
-                // Near-grey pixels (white outlines, black shadows) say little about the app's colour.
-                if (maxOf(pr, pg, pb) - minOf(pr, pg, pb) < 24) continue
-                r += pr; g += pg; b += pb; n++
-            }
-            if (n < 8) return null
-            val hsvv = FloatArray(3)
-            Color.RGBToHSV((r / n).toInt(), (g / n).toInt(), (b / n).toInt(), hsvv)
-            hsv(hsvv[0], hsvv[1].coerceAtLeast(0.45f), hsvv[2].coerceAtLeast(0.75f))
+            averageColor(iconPixels(icon))
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun iconPixels(icon: Drawable): IntArray {
+        val size = COLOR_SAMPLE_SIZE_PX
+        val bmp = createBitmap(size, size)
+        val d = icon.constantState?.newDrawable()?.mutate() ?: icon
+        d.setBounds(0, 0, size, size)
+        d.draw(Canvas(bmp))
+        val px = IntArray(size * size)
+        bmp.getPixels(px, 0, size, 0, 0, size, size)
+        bmp.recycle()
+        return px
+    }
+
+    private fun averageColor(px: IntArray): Int? {
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var n = 0
+        for (p in px) {
+            val pr = (p shr RED_SHIFT) and CHANNEL_MASK
+            val pg = (p shr GREEN_SHIFT) and CHANNEL_MASK
+            val pb = p and CHANNEL_MASK
+            // Near-grey pixels (white outlines, black shadows) say little about the app's colour.
+            val coloured = maxOf(pr, pg, pb) - minOf(pr, pg, pb) >= MIN_CHROMA_SPREAD
+            if ((p ushr ALPHA_SHIFT) < MIN_OPAQUE_ALPHA || !coloured) continue
+            r += pr; g += pg; b += pb; n++
+        }
+        if (n < MIN_COLOR_PIXELS) return null
+        val hsvv = FloatArray(HSV_ARRAY_SIZE)
+        Color.RGBToHSV((r / n).toInt(), (g / n).toInt(), (b / n).toInt(), hsvv)
+        return hsv(hsvv[0], hsvv[1].coerceAtLeast(MIN_COLOR_SATURATION), hsvv[2].coerceAtLeast(MIN_COLOR_VALUE))
     }
 
     /** A light tick on [v] when haptics are on in the look settings. */

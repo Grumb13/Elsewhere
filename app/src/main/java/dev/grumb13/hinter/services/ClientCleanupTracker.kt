@@ -4,6 +4,12 @@ import dev.grumb13.hinter.bubble.AwakeLocks
 import dev.grumb13.hinter.bubble.HiddenAudioMuter
 import dev.grumb13.hinter.bubble.HiddenFpsLimiter
 
+private const val AUDIO_OP_ARG = 4
+private const val AUDIO_PACKAGE_ARG = 3
+private const val AUDIO_MODE_ARG = 5
+private const val WAKE_DISPLAY_ARG = 5
+private const val WAKE_ACTION_ARG = 3
+
 /**
  * Root-process bookkeeping for the client watchdog (review F2): what the app has
  * changed in the system through executeCommand and not yet undone. When the app's
@@ -29,53 +35,66 @@ internal class ClientCleanupTracker {
     fun noteCommand(argv: List<String>, output: String?) {
         if (argv.getOrNull(0) != "/system/bin/cmd") return
         synchronized(lock) {
-            when {
-                argv.getOrNull(1) == "appops" && argv.getOrNull(4) == "PLAY_AUDIO" -> {
-                    val pkg = argv[3]
-                    when (argv[2]) {
-                        "get" -> {
-                            lastAudio.remove(pkg)
-                            val mode = HiddenAudioMuter.currentMode(output) ?: return
-                            if (mode != "ignore") {
-                                muted.remove(pkg)
-                                lastAudio[pkg] = mode
-                            }
-                        }
-                        "set" -> {
-                            val before = lastAudio.remove(pkg)
-                            // A lost reply can hide a successful mute, never confirm an undo.
-                            if (HiddenAudioMuter.isFailed(output) && !(argv[5] == "ignore" && commandUncertain(output))) return
-                            if (argv[5] != "ignore") muted.remove(pkg)
-                            else if (before != null) muted.putIfAbsent(pkg, HiddenAudioMuter.restoreModeFor(before))
-                        }
-                    }
+            when (argv.getOrNull(1)) {
+                "appops" -> if (argv.getOrNull(AUDIO_OP_ARG) == "PLAY_AUDIO") noteAudio(argv, output)
+                "power" -> if (argv.getOrNull(2) == "set-wakelock") noteWakeLock(argv, output)
+                "game" -> noteGame(argv, output)
+            }
+        }
+    }
+
+    // The three below run under [lock].
+
+    private fun noteAudio(argv: List<String>, output: String?) {
+        val pkg = argv[AUDIO_PACKAGE_ARG]
+        when (argv[2]) {
+            "get" -> {
+                lastAudio.remove(pkg)
+                val mode = HiddenAudioMuter.currentMode(output) ?: return
+                if (mode != "ignore") {
+                    muted.remove(pkg)
+                    lastAudio[pkg] = mode
                 }
-                argv.getOrNull(1) == "power" && argv.getOrNull(2) == "set-wakelock" -> {
-                    val id = argv.getOrNull(5)?.toIntOrNull() ?: return
-                    when (argv.getOrNull(3)) {
-                        "acquire" -> if (AwakeLocks.answered(output) || commandUncertain(output)) wakeLocks += id
-                        "release" -> if (AwakeLocks.releaseConfirmed(output)) wakeLocks -= id
-                    }
+            }
+            "set" -> {
+                val before = lastAudio.remove(pkg)
+                // A lost reply can hide a successful mute, never confirm an undo.
+                if (
+                    HiddenAudioMuter.isFailed(output) &&
+                        !(argv[AUDIO_MODE_ARG] == "ignore" && commandUncertain(output))
+                ) {
+                    return
                 }
-                argv.getOrNull(1) == "game" -> {
-                    val pkg = argv.last()
-                    when (argv.getOrNull(2)) {
-                        "list-modes" -> HiddenFpsLimiter.currentMode(output)?.let { lastMode[pkg] = it }
-                        "set" -> if (!HiddenFpsLimiter.isSetFailed(output) || commandUncertain(output)) {
-                            val prev = capped[pkg]
-                            if (prev == null || prev == HiddenFpsLimiter.RESET_PENDING) {
-                                capped[pkg] = HiddenFpsLimiter.restoreModeFor(lastMode[pkg] ?: "standard")
-                            }
-                        }
-                        "mode" -> if (!HiddenFpsLimiter.isSetFailed(output) && capped.containsKey(pkg)) {
-                            capped[pkg] = HiddenFpsLimiter.RESET_PENDING
-                        }
-                        "reset" -> if (!HiddenFpsLimiter.isSetFailed(output)) {
-                            capped.remove(pkg)
-                            lastMode.remove(pkg)
-                        }
-                    }
+                if (argv[AUDIO_MODE_ARG] != "ignore") muted.remove(pkg)
+                else if (before != null) muted.putIfAbsent(pkg, HiddenAudioMuter.restoreModeFor(before))
+            }
+        }
+    }
+
+    private fun noteWakeLock(argv: List<String>, output: String?) {
+        val id = argv.getOrNull(WAKE_DISPLAY_ARG)?.toIntOrNull() ?: return
+        when (argv.getOrNull(WAKE_ACTION_ARG)) {
+            "acquire" -> if (AwakeLocks.answered(output) || commandUncertain(output)) wakeLocks += id
+            "release" -> if (AwakeLocks.releaseConfirmed(output)) wakeLocks -= id
+        }
+    }
+
+    private fun noteGame(argv: List<String>, output: String?) {
+        val pkg = argv.last()
+        when (argv.getOrNull(2)) {
+            "list-modes" -> HiddenFpsLimiter.currentMode(output)?.let { lastMode[pkg] = it }
+            "set" -> if (!HiddenFpsLimiter.isSetFailed(output) || commandUncertain(output)) {
+                val prev = capped[pkg]
+                if (prev == null || prev == HiddenFpsLimiter.RESET_PENDING) {
+                    capped[pkg] = HiddenFpsLimiter.restoreModeFor(lastMode[pkg] ?: "standard")
                 }
+            }
+            "mode" -> if (!HiddenFpsLimiter.isSetFailed(output) && capped.containsKey(pkg)) {
+                capped[pkg] = HiddenFpsLimiter.RESET_PENDING
+            }
+            "reset" -> if (!HiddenFpsLimiter.isSetFailed(output)) {
+                capped.remove(pkg)
+                lastMode.remove(pkg)
             }
         }
     }
