@@ -2,9 +2,19 @@
 
 All notable changes to **Elsewhere** (formerly Hinter) are documented in this file.
 
+## [2.2.0] (116) — 2027-01-01
+
+- **Refined AMOLED:** the app follows Android’s light or dark theme independently of the floating panel. Dark mode uses a black background, neutral cards and softer green accents.
+- **Home:** add an app directly when the bubble is ready and has a free slot. Home shows the app count and guidance when no apps are running.
+- **Privacy:** logging tap positions now requires confirmation. The switch follows the actual setting when the bubble stops. Turn logging off before exporting to exclude positions.
+- **Saving:** screenshots and logs no longer report success if Android fails to publish the file.
+- **Settings:** grouped controls, clearer selection indicators and space above the navigation bar keep the last rows readable.
+- **Downloads:** choose `-arm64.apk` for 64-bit Android (ARM64 or x86_64) or `-arm32.apk` for 32-bit Android (no native libraries). Both update the same app.
+- **Maintenance:** cleaned up static analysis findings and updated layout checks.
+
 ## [2.1.0] (114) — 2027-01-01
 
-- **Two APKs:** `64bit-most-phones.apk` for 64-bit ARM or x86 Android, and `old-32bit-phones.apk` with the Kotlin reader and TextureView, without native libraries. Both use the same Elsewhere app ID.
+- **Two APKs:** use the standard build on 64-bit ARM or x86 Android, or the compatibility build for the Kotlin reader and TextureView without native libraries. Both use the same Elsewhere app ID.
 - **Hybrid rendering:** on Android 13 and later, the standard build can show a resting panel directly on a surface and switch rendering paths during motion. Hidden displays use a native reader when available.
 - **Navigation:** Home, Appearance, Performance, Behavior and Settings now share one window with the navigation bar. Selected controls use glowing outlines in the theme accent.
 - **Customization:** reorder apps by dragging, adjust handle position in Appearance and find OLED burn-in protection in Settings.
