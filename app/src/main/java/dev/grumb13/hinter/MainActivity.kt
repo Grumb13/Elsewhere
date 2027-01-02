@@ -6,8 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.ViewGroup
-import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
@@ -18,7 +16,7 @@ import dev.grumb13.hinter.services.BubbleSwitch
 private const val FINISH_DELAY_MS = 800L
 
 /** One window: the menu reflects the page committed by the activity. */
-class MainActivity : AppCompatActivity() {
+class MainActivity : ThemedActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var autostartFinish: Runnable? = null
     private lateinit var navigation: DockBar
@@ -28,7 +26,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
-        enableEdgeToEdge()
         setContentView(R.layout.activity_main)
         navigation = findViewById(R.id.bottomNavigation)
         showGlow()

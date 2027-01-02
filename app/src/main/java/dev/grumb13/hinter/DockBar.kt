@@ -9,7 +9,6 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.core.view.get
 import androidx.core.view.isNotEmpty
 import androidx.core.view.size
@@ -40,7 +39,7 @@ class DockBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         elevation = 0f
         background = glow.dock(context)
         mark = glow.selection(context, MARK_RADIUS_DP)
-        glow.marked(ContextCompat.getColor(context, R.color.glass_nav_content)).let {
+        glow.marked(context.appColors.navContent).let {
             itemIconTintList = it
             itemTextColor = it
         }

@@ -12,8 +12,6 @@
     <color name="accent">#286448</color>
     <color name="on_accent">#FFFFFF</color>
     <color name="live">#286448</color>
-    <!-- The Status page's ring round an app with a frame-rate limit. -->
-    <color name="status_capped">#805000</color>
     <color name="emerald_container">#261F7A54</color>
     <color name="emerald_track">#FFCFD6D2</color>
     <color name="scrim">#99000000</color>
@@ -30,12 +28,5 @@
     <color name="dock_bar">#FF121316</color>
 
     <!-- Light mode navigation dock; dark variant lives in values-night/colors.xml. -->
-    <color name="glass_nav_content">#585860</color>
     <color name="glass_nav_ripple">#1F000000</color>
-    <color name="section_edge">#DEDEE3</color>
-    <color name="active_fill">#E3E3E8</color>
-    <color name="bubble_active_surface">#FFFFFF</color>
-    <color name="switch_idle">#686871</color>
-    <color name="switch_idle_thumb">#FFFFFF</color>
-    <color name="slider_rail">#CCCCD2</color>
 </resources>

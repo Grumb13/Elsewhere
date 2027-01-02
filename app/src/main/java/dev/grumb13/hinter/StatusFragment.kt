@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.withStyledAttributes
 import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -137,6 +138,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         val card = view.findViewById<MaterialCardView>(R.id.bubbleCard)
         val switch = view.findViewById<MaterialSwitch>(R.id.bubbleSwitch)
         // The switch only shows the real state, so a cancelled "Turn off?" leaves it on.
+        view.findViewById<MaterialButton>(R.id.addApp).applyPrimaryText(requireContext().appColors)
         view.findViewById<View>(R.id.addApp).setOnClickListener {
             if (prefs.bubbleEnabled && ready()) {
                 ExtendService.instance?.controller?.takeIf { it.canAddFromHome }?.onPlusTap()
@@ -273,7 +275,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         switchShown = on
         glow.tint(switch)
         root.findViewById<MaterialCardView>(R.id.bubbleCard).setCardBackgroundColor(
-            if (on) ctx.getColor(R.color.bubble_active_surface) else glow.surface
+            if (on) ctx.appColors.bubbleActiveSurface else glow.surface
         )
     }
 
@@ -345,13 +347,8 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     private val runningRows = LinkedHashMap<String, RunningRow>()
 
     private fun shellTextColors(): Pair<ColorStateList?, ColorStateList?> {
-        var primary: ColorStateList? = null
-        var secondary: ColorStateList? = null
-        requireContext().withStyledAttributes(attrs = R.styleable.ShellText) {
-            primary = getColorStateList(R.styleable.ShellText_android_textColorPrimary)
-            secondary = getColorStateList(R.styleable.ShellText_android_textColorSecondary)
-        }
-        return primary to secondary
+        val colors = requireContext().appColors
+        return ColorStateList.valueOf(colors.text) to ColorStateList.valueOf(colors.muted)
     }
 
     private fun runningRow(
@@ -449,7 +446,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     private fun bindRunning(row: RunningRow, app: StatusApp) {
         val ctx = requireContext()
         // Green ring = runs freely, amber = a frame-rate limit holds it (the sidebar's colours).
-        val accent = ContextCompat.getColor(ctx, if (app.capped) R.color.status_capped else R.color.live)
+        val accent = if (app.capped) ctx.appColors.capped else ctx.appColors.live
         row.ring.setStroke((2 * resources.displayMetrics.density).toInt(), accent)
         val fpsText =
             app.fps?.let { getString(R.string.main_running_fps, it) } ?: getString(R.string.main_running_fps_unknown)
@@ -476,11 +473,10 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         summary.isClickable = allReady
         summary.isFocusable = allReady
         rows.visibility = if (!allReady || setupOpen) View.VISIBLE else View.GONE
+        val colors = requireContext().appColors
         root.findViewById<TextView>(R.id.setupSummaryText).apply {
             setText(if (allReady) R.string.main_setup_all_set else R.string.main_setup_missing)
-            setTextColor(
-                ContextCompat.getColor(requireContext(), if (allReady) R.color.live else R.color.status_capped)
-            )
+            setTextColor(if (allReady) colors.live else colors.capped)
         }
         root.findViewById<TextView>(R.id.setupSummaryChevron).apply {
             text = if (setupOpen) "\u25B4" else "\u25BE"
@@ -498,14 +494,14 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         if (ok) {
             state.text = "✓"
             state.contentDescription = getString(R.string.setup_ready)
-            state.setTextColor(ContextCompat.getColor(requireContext(), R.color.live))
+            state.setTextColor(requireContext().appColors.live)
             state.background = null
             state.setOnClickListener(null)
             state.isClickable = false
         } else {
             state.setText(ids.actionRes)
             state.contentDescription = null
-            state.setTextColor(ContextCompat.getColor(requireContext(), R.color.accent))
+            state.setTextColor(requireContext().appColors.primary)
             requireActivity().withStyledAttributes(attrs = intArrayOf(android.R.attr.selectableItemBackground)) {
                 state.background = getDrawable(0)
             }
@@ -535,7 +531,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
             .setOnCancelListener { if (isAdded && view != null) refresh() }
             .setPositiveButton(R.string.action_turn_off) { _, _ -> if (isAdded) turnOff() }
             .setOnDismissListener { if (turnOffDialog === dialog) turnOffDialog = null }
-            .show()
+            .showThemed()
         turnOffDialog = dialog
     }
 

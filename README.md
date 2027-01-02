@@ -80,7 +80,7 @@ Frame-rate limits use Android's Game Mode on Android 13 and later. They only app
 
 ## Customize the sidebar and panel
 
-In **Appearance**, choose which edge the handle sits on. If the handle is unlocked, you can also hold it and drag it up or down. The theme, colors, and transparency you choose here apply to the sidebar and panel. Home and the settings screens follow Android's light or dark mode.
+In **Appearance**, choose which edge the handle sits on. If the handle is unlocked, you can also hold it and drag it up or down. The theme, colors, and transparency you choose here apply to the sidebar and panel. **Customize colors** changes single colors, and Elsewhere remembers them for each theme. Home and the settings screens have their own theme and accent under **Settings → App appearance**; by default they follow Android's light or dark mode.
 
 ## If something doesn't work
 

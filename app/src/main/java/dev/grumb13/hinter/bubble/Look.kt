@@ -229,7 +229,10 @@ enum class AnimSpeed(val key: String, val factor: Float) {
 /** The colours a user can set by hand, each over the theme's own. */
 enum class ColorKey(val key: String) {
     FRAME("frame"), BAR("bar"), ACCENT("accent"), TILE("tile"), TEXT("text"), CLOSE("close"),
-    LIVE("live"), CAPPED("capped"), ASLEEP("asleep"), STALLED("stalled")
+    LIVE("live"), CAPPED("capped"), ASLEEP("asleep"), STALLED("stalled"),
+    HANDLE("handle"), STRIPE("stripe"), SELECTED("selected"),
+    PLUS_SYMBOL("plusSymbol"), PLUS_BACKGROUND("plusBackground"), PLUS_RING("plusRing"),
+    BADGE("badge"), ACTION_ICONS("actionIcons"), ACTION_LABELS("actionLabels"), AWAKE("awake")
 }
 
 /** Every look setting; the defaults are lab 8's look and behaviour. */
@@ -427,7 +430,24 @@ data class Palette(
     /** [bar] with the see-through part applied: what the handle and bar are filled with. */
     val barFill: Int = bar,
     /** Border and pointer colour of the open bubble panel; defaults to the theme's accent. */
-    val frame: Int = accent
+    val frame: Int = accent,
+    /** Background of the edge handle; defaults to the sidebar fill. */
+    val handle: Int = barFill,
+    /** Handle stripe for Fixed/Always; defaults to the theme's accent. */
+    val stripe: Int = accent,
+    /** Outline of the selected app in the sidebar; defaults to the theme's accent. */
+    val selected: Int = accent,
+    /** Plus symbol, its background and ring; each defaults from the theme. */
+    val plusSymbol: Int = text,
+    val plusBackground: Int = tile,
+    val plusRing: Int = accent,
+    /** Moon badge in the sidebar; defaults to the theme's accent. */
+    val badge: Int = accent,
+    /** Bottom-bar action icons and labels; both resolve readable on [dock]. */
+    val actionIcons: Int = text,
+    val actionLabels: Int = text,
+    /** Raw Awake-active colour; defaults to the resolved accent and is made readable by [awakeOnColor]. */
+    val awake: Int = accent
 ) {
     companion object {
         /** Graphite = lab 8's colours; the card follows the phone's light or dark mode, as before. */
@@ -569,7 +589,7 @@ data class Palette(
         private fun withColor(p: Palette, k: ColorKey, v: Int): Palette = when (k) {
             ColorKey.FRAME -> p.copy(frame = v)
             ColorKey.BAR -> p.copy(bar = v)
-            ColorKey.ACCENT -> p.copy(accent = v, ink = contrastInk(v))
+            ColorKey.ACCENT -> p.copy(accent = v)
             ColorKey.TILE -> p.copy(tile = v, dock = v)
             ColorKey.TEXT -> p.copy(text = v)
             ColorKey.CLOSE -> p.copy(close = v)
@@ -577,35 +597,85 @@ data class Palette(
             ColorKey.CAPPED -> p.copy(capped = v)
             ColorKey.ASLEEP -> p.copy(asleep = v)
             ColorKey.STALLED -> p.copy(stalled = v)
+            ColorKey.HANDLE -> p.copy(handle = v)
+            ColorKey.STRIPE -> p.copy(stripe = v)
+            ColorKey.SELECTED -> p.copy(selected = v)
+            ColorKey.PLUS_SYMBOL -> p.copy(plusSymbol = v)
+            ColorKey.PLUS_BACKGROUND -> p.copy(plusBackground = v)
+            ColorKey.PLUS_RING -> p.copy(plusRing = v)
+            ColorKey.BADGE -> p.copy(badge = v)
+            ColorKey.ACTION_ICONS -> p.copy(actionIcons = v)
+            ColorKey.ACTION_LABELS -> p.copy(actionLabels = v)
+            ColorKey.AWAKE -> p.copy(awake = v)
         }
 
         /** The palette for [s]: theme, own colours, see-through and darkness. [sys] = null below Android 12. */
         fun of(s: LookSettings, night: Boolean, sys: SystemColors?): Palette {
-            var p = s.theme.swatch?.let { from(it, night) } ?: builtIn(s.theme, night, sys)
-            s.colors.forEach { (k, v) -> p = withColor(p, k, v) }
+            val base = s.theme.swatch?.let { from(it, night) } ?: builtIn(s.theme, night, sys)
             val see = s.seeThrough.coerceIn(0, LookSettings.SEE_THROUGH_MAX)
-            val fill = if (see > 0) withAlpha(
-                p.bar, ((PERCENT_FULL - see) * ALPHA_MAX / PERCENT_SCALE).roundToInt()
-            ) else p.bar
+            val baseFill = if (see > 0) withAlpha(
+                base.bar, ((PERCENT_FULL - see) * ALPHA_MAX / PERCENT_SCALE).roundToInt()
+            ) else base.bar
             val scrim = if (s.scrimPercent >= 0) withAlpha(
                 0, (s.scrimPercent.coerceAtMost(LookSettings.SCRIM_MAX) * ALPHA_MAX / PERCENT_SCALE).roundToInt()
-            ) else p.scrim
-            return p.copy(barFill = fill, scrim = scrim)
+            ) else base.scrim
+            // First the theme's own palette, then each role's default from the
+            // untouched theme, and only then the user's explicit choices: no
+            // role copies another role that the user has already overridden.
+            val defaults = base.copy(
+                barFill = baseFill,
+                scrim = scrim,
+                handle = baseFill,
+                stripe = base.accent,
+                selected = base.accent,
+                plusBackground = base.tile,
+                plusSymbol = base.text,
+                plusRing = base.accent,
+                badge = base.accent,
+                actionIcons = base.text,
+                actionLabels = base.text,
+                awake = base.accent
+            )
+            var p = defaults
+            s.colors.forEach { (k, v) -> p = withColor(p, k, v) }
+            // Awake inherits the resolved overlay accent unless it has its own
+            // colour; the remaining readable roles are contrast-adjusted last.
+            val awake = s.colors[ColorKey.AWAKE] ?: p.accent
+            val plusSymbol = readable(s.colors[ColorKey.PLUS_SYMBOL] ?: base.text, listOf(p.plusBackground), CONTRAST_TEXT_MIN)
+            val actionIcons = readable(s.colors[ColorKey.ACTION_ICONS] ?: base.text, listOf(p.dock), CONTRAST_UI_MIN)
+            val actionLabels = readable(s.colors[ColorKey.ACTION_LABELS] ?: base.text, listOf(p.dock), CONTRAST_TEXT_MIN)
+            return p.copy(
+                ink = contrastInk(p.accent),
+                awake = awake,
+                plusSymbol = plusSymbol,
+                actionIcons = actionIcons,
+                actionLabels = actionLabels
+            )
         }
     }
 
-    /** A colour of this palette by its key (the settings page shows them). */
+    /** A colour of this palette by its key (the settings page shows them), with derived roles resolved. */
     fun of(k: ColorKey): Int = when (k) {
         ColorKey.FRAME -> frame
         ColorKey.BAR -> bar
         ColorKey.ACCENT -> accent
-        ColorKey.TILE -> tile
+        ColorKey.TILE -> dock
         ColorKey.TEXT -> text
         ColorKey.CLOSE -> close
         ColorKey.LIVE -> live
         ColorKey.CAPPED -> capped
         ColorKey.ASLEEP -> asleep
         ColorKey.STALLED -> stalled
+        ColorKey.HANDLE -> handle
+        ColorKey.STRIPE -> stripe
+        ColorKey.SELECTED -> selected
+        ColorKey.PLUS_SYMBOL -> plusSymbol
+        ColorKey.PLUS_BACKGROUND -> plusBackground
+        ColorKey.PLUS_RING -> plusRing
+        ColorKey.BADGE -> badge
+        ColorKey.ACTION_ICONS -> actionIcons
+        ColorKey.ACTION_LABELS -> actionLabels
+        ColorKey.AWAKE -> awakeOnColor(this)
     }
 
     /** The ring colour of [kind]. */
@@ -655,7 +725,7 @@ object LookRules {
         val colors = when {
             s.stripeShow == StripeShow.OFF -> emptyList()
             rings.isNotEmpty() -> rings.mapIndexed { i, r -> stripeColor(r, appColors.getOrNull(i), s, p) }
-            s.stripeShow == StripeShow.ALWAYS -> listOf(p.accent)
+            s.stripeShow == StripeShow.ALWAYS -> listOf(p.stripe)
             else -> emptyList()
         }
         return when {
@@ -670,7 +740,7 @@ object LookRules {
     }
 
     fun stripeColor(r: RingState?, appColor: Int?, s: LookSettings, p: Palette): Int = when {
-        s.stripeColor == StripeColor.FIXED -> p.accent
+        s.stripeColor == StripeColor.FIXED -> p.stripe
         r?.kind == RingKind.STALLED -> p.stalled
         s.stripeColor == StripeColor.APP -> appColor ?: p.live
         r == null -> p.live
@@ -716,8 +786,12 @@ fun accentFor(c: Int, fills: List<Int>): Int {
     return out
 }
 
-/** The Awake button while it is on: the theme's green "running" colour, kept readable on the bottom bar. */
-fun awakeOnColor(p: Palette): Int = readable(p.live, listOf(p.dock), CONTRAST_UI_MIN)
+/**
+ * The Awake button's resolved fill while it is on: its own colour, or the
+ * overlay accent when it has none, kept readable on the bottom bar. The moon
+ * and checkmark on the capsule use [contrastInk] of this fill.
+ */
+fun awakeOnColor(p: Palette): Int = readable(p.awake, listOf(p.dock), CONTRAST_UI_MIN)
 
 /** WCAG contrast between two opaque colours, 1..21. */
 fun contrast(a: Int, b: Int): Float {

@@ -4,14 +4,20 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.LayoutParams
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.net.toUri
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import dev.grumb13.hinter.bubble.LookAndroid
+import dev.grumb13.hinter.bubble.LookTheme
+import dev.grumb13.hinter.bubble.hex
 import dev.grumb13.hinter.services.ExtendService
 
 /** The rest: burn-in protection, tips for this phone, the Logs and what they record. */
-class SettingsFragment : SettingsPageFragment() {
+class SettingsFragment : ThemePageFragment() {
 
     override val titleRes = R.string.nav_settings
 
@@ -38,10 +44,62 @@ class SettingsFragment : SettingsPageFragment() {
                 if (isAdded && view != null) setLogging(true)
             }
             .setOnDismissListener { if (activeDialog === it) activeDialog = null }
-            .show()
+            .showThemed()
+    }
+
+    private fun appAppearance() {
+        val section = addSection(getString(R.string.app_appearance))
+        val ids = appThemeIds(LookAndroid.hasSystemColors)
+        val selected = ids.indexOf(prefs.appThemeId).coerceAtLeast(0)
+        val id = ids[selected]
+        val labels = ids.map { key ->
+            when (key) {
+                "system" -> getString(R.string.app_theme_system)
+                "dark" -> getString(R.string.app_theme_dark)
+                else -> getString(LookTheme.entries.first { it.key == key }.labelRes())
+            }
+        }
+        val choices = ids.mapIndexed { index, key ->
+            val theme = LookTheme.entries.firstOrNull { it.key == key }
+            if (theme == null) labels[index] else withDots(labels[index], theme)
+        }
+        pickRow(
+            section, RowText(getString(R.string.app_theme_title), getString(R.string.app_theme_desc)),
+            Choices(labels, selected, choices)
+        ) { index ->
+            if (index != selected) {
+                prefs.appThemeId = ids[index]
+                requireActivity().recreate()
+            }
+        }
+        val custom = prefs.appAccent(id)
+        val color = custom ?: defaultAppAccent(requireContext(), id)
+        val title = getString(R.string.app_accent_title)
+        val detail = getString(R.string.app_accent_desc)
+        val row = LinearLayout(requireContext()).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            isFocusable = true
+            background = selectableItemBackground()
+            contentDescription = getString(R.string.look_change_color, title, hex(color))
+            setOnClickListener {
+                pickColor(title, detail, color) { value ->
+                    if (value != custom) {
+                        prefs.setAppAccent(id, value)
+                        requireActivity().recreate()
+                    }
+                }
+            }
+        }
+        val name = if (custom == null) title else getString(R.string.look_color_custom, title)
+        row.addView(textColumn(name, detail), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(View(requireContext()).apply { background = colorSwatch(color) },
+            LinearLayout.LayoutParams(dp(44), dp(34)).apply { marginStart = dp(12) })
+        section.addView(row)
     }
 
     override fun buildRows() {
+        appAppearance()
         val brand = PhoneTips.brandOf(Build.MANUFACTURER)
         val screen = addSection(getString(R.string.settings_section_screen))
         switch(screen, getString(R.string.look_shift), getString(R.string.look_shift_desc), look.shift) {

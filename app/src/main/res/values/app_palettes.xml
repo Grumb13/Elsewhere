@@ -1,0 +1,145 @@
+<resources>
+    <!-- Material's navigation bar looks these up by resource id: a plain colour in the style crashes it. -->
+    <color name="app_graphite_text">#16171b</color>
+    <color name="app_graphite_muted">#5f626b</color>
+    <color name="app_light_text">#16171b</color>
+    <color name="app_light_muted">#5f626b</color>
+    <color name="app_amoled_text">#e8e9ec</color>
+    <color name="app_amoled_muted">#9a9da5</color>
+    <color name="app_berry_text">#3d425f</color>
+    <color name="app_berry_muted">#43444f</color>
+    <color name="app_sage_text">#394326</color>
+    <color name="app_sage_muted">#5a5d4f</color>
+    <color name="app_currant_text">#2c1d3b</color>
+    <color name="app_currant_muted">#5b535d</color>
+    <color name="app_dawn_text">#10182f</color>
+    <color name="app_dawn_muted">#5c5f6c</color>
+    <color name="app_ivory_text">#1a1712</color>
+    <color name="app_ivory_muted">#4e4b49</color>
+    <color name="app_biscuit_text">#0b1513</color>
+    <color name="app_biscuit_muted">#4f5453</color>
+    <color name="app_wheat_text">#270601</color>
+    <color name="app_wheat_muted">#715b57</color>
+    <color name="app_rose_text">#0a100e</color>
+    <color name="app_rose_muted">#4f5051</color>
+    <color name="app_aqua_text">#013330</color>
+    <color name="app_aqua_muted">#4b6765</color>
+
+    <!-- Activity-local Material attributes. Fixed colours mirror resolveAppTheme; see AppThemeTest. -->
+    <style name="AppPalette" parent="">
+        <item name="colorOnSurface">?android:attr/textColorPrimary</item>
+        <item name="colorOnBackground">?android:attr/textColorPrimary</item>
+        <item name="colorOnSurfaceVariant">?android:attr/textColorSecondary</item>
+        <item name="colorOutline">?android:attr/textColorSecondary</item>
+        <item name="colorOutlineVariant">?attr/colorSurfaceContainerHigh</item>
+        <item name="colorSurfaceContainer">?attr/colorSurface</item>
+        <item name="colorSurfaceContainerHighest">?attr/colorSurfaceContainerHigh</item>
+        <item name="colorPrimaryContainer">?attr/colorSurfaceContainerHigh</item>
+        <item name="colorOnPrimaryContainer">?attr/colorOnSurface</item>
+        <item name="colorSecondary">?attr/colorPrimary</item>
+        <item name="colorOnSecondary">?attr/colorOnPrimary</item>
+        <item name="colorSecondaryContainer">?attr/colorSurfaceContainerHigh</item>
+        <item name="colorOnSecondaryContainer">?attr/colorOnSurface</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="colorAccent">?attr/colorPrimary</item>
+        <item name="colorOnPrimary">#ffffff</item>
+    </style>
+    <style name="AppPalette.Graphite">
+        <item name="android:colorBackground">#ffffff</item>
+        <item name="colorSurface">#ffffff</item>
+        <item name="colorSurfaceContainerHigh">#dedfdf</item>
+        <item name="android:textColorPrimary">@color/app_graphite_text</item>
+        <item name="android:textColorSecondary">@color/app_graphite_muted</item>
+        <item name="colorPrimary">#727374</item>
+    </style>
+    <style name="AppPalette.Light">
+        <item name="android:colorBackground">#f3f4f6</item>
+        <item name="colorSurface">#ffffff</item>
+        <item name="colorSurfaceContainerHigh">#e2e4e8</item>
+        <item name="android:textColorPrimary">@color/app_light_text</item>
+        <item name="android:textColorSecondary">@color/app_light_muted</item>
+        <item name="colorPrimary">#1f2125</item>
+    </style>
+    <style name="AppPalette.Amoled">
+        <item name="android:colorBackground">#000000</item>
+        <item name="colorSurface">#000000</item>
+        <item name="colorSurfaceContainerHigh">#141517</item>
+        <item name="android:textColorPrimary">@color/app_amoled_text</item>
+        <item name="android:textColorSecondary">@color/app_amoled_muted</item>
+        <item name="colorPrimary">#ffffff</item>
+        <item name="colorOnPrimary">#111111</item>
+    </style>
+    <style name="AppPalette.Berry">
+        <item name="android:colorBackground">#cdc1c0</item>
+        <item name="colorSurface">#e9e3e3</item>
+        <item name="colorSurfaceContainerHigh">#beb3b5</item>
+        <item name="android:textColorPrimary">@color/app_berry_text</item>
+        <item name="android:textColorSecondary">@color/app_berry_muted</item>
+        <item name="colorPrimary">#6d5a64</item>
+    </style>
+    <style name="AppPalette.Sage">
+        <item name="android:colorBackground">#fdf0ea</item>
+        <item name="colorSurface">#fef8f6</item>
+        <item name="colorSurfaceContainerHigh">#e0d8ce</item>
+        <item name="android:textColorPrimary">@color/app_sage_text</item>
+        <item name="android:textColorSecondary">@color/app_sage_muted</item>
+        <item name="colorPrimary">#5e6a4f</item>
+    </style>
+    <style name="AppPalette.Currant">
+        <item name="android:colorBackground">#fbf7cc</item>
+        <item name="colorSurface">#fdfbe8</item>
+        <item name="colorSurfaceContainerHigh">#e0d4bb</item>
+        <item name="android:textColorPrimary">@color/app_currant_text</item>
+        <item name="android:textColorSecondary">@color/app_currant_muted</item>
+        <item name="colorPrimary">#b93c4a</item>
+    </style>
+    <style name="AppPalette.Dawn">
+        <item name="android:colorBackground">#fef5ee</item>
+        <item name="colorSurface">#fffbf7</item>
+        <item name="colorSurfaceContainerHigh">#ddd9df</item>
+        <item name="android:textColorPrimary">@color/app_dawn_text</item>
+        <item name="android:textColorSecondary">@color/app_dawn_muted</item>
+        <item name="colorPrimary">#455799</item>
+    </style>
+    <style name="AppPalette.Ivory">
+        <item name="android:colorBackground">#d8d3cd</item>
+        <item name="colorSurface">#edebe9</item>
+        <item name="colorSurfaceContainerHigh">#c0bab4</item>
+        <item name="android:textColorPrimary">@color/app_ivory_text</item>
+        <item name="android:textColorSecondary">@color/app_ivory_muted</item>
+        <item name="colorPrimary">#6b6559</item>
+    </style>
+    <style name="AppPalette.Biscuit">
+        <item name="android:colorBackground">#f1e9e6</item>
+        <item name="colorSurface">#f9f5f4</item>
+        <item name="colorSurfaceContainerHigh">#d6ccc8</item>
+        <item name="android:textColorPrimary">@color/app_biscuit_text</item>
+        <item name="android:textColorSecondary">@color/app_biscuit_muted</item>
+        <item name="colorPrimary">#237951</item>
+    </style>
+    <style name="AppPalette.Wheat">
+        <item name="android:colorBackground">#f5f3ea</item>
+        <item name="colorSurface">#fbfaf6</item>
+        <item name="colorSurfaceContainerHigh">#efdfce</item>
+        <item name="android:textColorPrimary">@color/app_wheat_text</item>
+        <item name="android:textColorSecondary">@color/app_wheat_muted</item>
+        <item name="colorPrimary">#527d88</item>
+    </style>
+    <style name="AppPalette.Rose">
+        <item name="android:colorBackground">#f0dff1</item>
+        <item name="colorSurface">#f8f1f9</item>
+        <item name="colorSurfaceContainerHigh">#d3c7d4</item>
+        <item name="android:textColorPrimary">@color/app_rose_text</item>
+        <item name="android:textColorSecondary">@color/app_rose_muted</item>
+        <item name="colorPrimary">#c23036</item>
+    </style>
+    <style name="AppPalette.Aqua">
+        <item name="android:colorBackground">#f8fcff</item>
+        <item name="colorSurface">#fcfeff</item>
+        <item name="colorSurfaceContainerHigh">#d0eff1</item>
+        <item name="android:textColorPrimary">@color/app_aqua_text</item>
+        <item name="android:textColorSecondary">@color/app_aqua_muted</item>
+        <item name="colorPrimary">#168e89</item>
+        <item name="colorOnPrimary">#111111</item>
+    </style>
+</resources>

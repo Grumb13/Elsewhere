@@ -1,40 +1,30 @@
 package dev.grumb13.hinter
 
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ReplacementSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.slider.Slider
 import dev.grumb13.hinter.bubble.AnimSpeed
 import dev.grumb13.hinter.bubble.ColorKey
 import dev.grumb13.hinter.bubble.Corners
 import dev.grumb13.hinter.bubble.HandleDrawable
-import dev.grumb13.hinter.bubble.HueSliderSpec
 import dev.grumb13.hinter.bubble.IconSize
 import dev.grumb13.hinter.bubble.LookAndroid
 import dev.grumb13.hinter.bubble.LookRules
 import dev.grumb13.hinter.bubble.LookSettings
-import dev.grumb13.hinter.bubble.LookTheme
 import dev.grumb13.hinter.bubble.Palette
 import dev.grumb13.hinter.bubble.RingKind
 import dev.grumb13.hinter.bubble.RingState
@@ -47,6 +37,8 @@ import dev.grumb13.hinter.bubble.luminance
 import dev.grumb13.hinter.bubble.withAlpha
 import dev.grumb13.hinter.services.ExtendService
 import kotlin.math.roundToInt
+import dev.grumb13.hinter.bubble.contrastInk
+import dev.grumb13.hinter.bubble.drawActiveAwake
 
 private const val PIN_PREVIEW_MIN_HEIGHT_DP = 520
 private const val PREVIEW_PAD_H_DP = 18
@@ -68,31 +60,10 @@ private const val STATUS_TITLE_SP = 12f
 private const val STATUS_TITLE_LETTER_SPACING = 0.08f
 private const val STATUS_TITLE_PAD_TOP_DP = 12
 private const val STATUS_TITLE_PAD_BOTTOM_DP = 4
-private const val DOT_RADIUS_DP = 8
-private const val DOT_OUTLINE_ALPHA = 115
 private const val SWATCH_WIDTH_DP = 44
 private const val SWATCH_HEIGHT_DP = 34
 private const val SWATCH_GAP_DP = 12
-private const val PICKER_PAD_H_DP = 20
-private const val PICKER_PAD_TOP_DP = 8
-private const val PICKER_PAD_BOTTOM_DP = 4
-private const val PICKER_DESC_SP = 13f
-private const val PICKER_DESC_BOTTOM_DP = 10
-private const val PICKER_SAMPLE_HEIGHT_DP = 36
-private const val PICKER_HUE_LABEL_SP = 13f
-private const val PICKER_HUE_TOP_DP = 12
-private const val HSV_ARRAY_SIZE = 3
-private const val HSV_MIN_CHANNEL = 0.15f
-private const val HSV_FALLBACK_SATURATION = 0.72f
-private const val HSV_FALLBACK_VALUE = 0.82f
-private const val HUE_SLIDER_HEIGHT_DP = 44
-private const val PRESET_SWATCH_SIZE_DP = 44
-private const val PRESET_SWATCH_GAP_DP = 6
-private const val PRESET_SCROLL_HEIGHT_DP = 52
-private const val PRESET_SCROLL_TOP_GAP_DP = 8
 private const val DISABLED_ROW_ALPHA = 0.42f
-private const val SWATCH_CORNER_RADIUS_DP = 12
-private const val DOT_STEP_FACTOR = 2.5f
 private const val RING_DASH_LEN_DP = 2.6f
 private const val RING_COUNT = 3
 private const val DEMO_RING_FPS = 60
@@ -168,9 +139,7 @@ private const val DOCK_DIVIDER_GAP_DP = 4f
 private const val DOCK_AWAKE_INDEX = 3
 private const val AWAKE_PILL_HALF_WIDTH_DP = 8f
 private const val AWAKE_PILL_HALF_HEIGHT_DP = 5.5f
-private const val AWAKE_GLOW_ALPHA = 0x3A
 private const val AWAKE_PILL_RADIUS_DP = 5.5f
-private const val AWAKE_DOT_RADIUS_DP = 2.4f
 private const val CLOSE_BADGE_TINT_FRACTION = 0.24f
 private const val CLOSE_BADGE_RADIUS_DP = 6f
 private const val CLOSE_CROSS_STROKE_DP = 1.4f
@@ -178,7 +147,6 @@ private const val CLOSE_CROSS_HALF_DP = 2.8f
 private const val CLOSE_HIGHLIGHT_RADIUS_DP = 8f
 private const val DOCK_DOT_RADIUS_DP = 2.6f
 private const val TEXT_HIGHLIGHT_RADIUS_DP = 6.5f
-private const val DOCK_LABEL_ALPHA = 0xAA
 private const val DOCK_LABEL_HALF_WIDTH_DP = 5.5f
 private const val PLUS_BUTTON_RADIUS_DP = 10f
 private const val PLUS_RING_STROKE_DP = 1.3f
@@ -208,7 +176,7 @@ private const val LIGHT_WALL_LUMINANCE = 0.55f
  * How Elsewhere looks: theme and colours, the sidebar, the handle and where it sits, the panel
  * and its motion, with a live preview on top. What touches do is on [BehaviorFragment].
  */
-class AppearanceFragment : SettingsPageFragment() {
+class AppearanceFragment : ThemePageFragment() {
 
     override val titleRes = R.string.look_title
     override val resetMessageRes = R.string.look_reset_message
@@ -217,6 +185,8 @@ class AppearanceFragment : SettingsPageFragment() {
     private var preview: LookPreviewView? = null
     private var pinPreview = true
     private val colorRows = LinkedHashMap<ColorKey, Pair<View, View>>()
+    private var colorSummaryView: TextView? = null
+    private var resetColors: MaterialButton? = null
     private var stripeColorRow: View? = null
     private var stripeStyleRow: View? = null
     private var appNamesRow: View? = null
@@ -242,7 +212,7 @@ class AppearanceFragment : SettingsPageFragment() {
 
     override fun addPinned(root: LinearLayout) {
         val context = requireContext()
-        palette = LookAndroid.palette(context, look)
+        palette = LookAndroid.palette(context.applicationContext, look)
         pinPreview = context.resources.configuration.screenHeightDp >= PIN_PREVIEW_MIN_HEIGHT_DP
         if (pinPreview) {
             val previewWrap = LinearLayout(context).apply {
@@ -266,6 +236,8 @@ class AppearanceFragment : SettingsPageFragment() {
 
     override fun onDestroyView() {
         colorRows.clear()
+        colorSummaryView = null
+        resetColors = null
         stripeColorRow = null
         stripeStyleRow = null
         appNamesRow = null
@@ -285,7 +257,7 @@ class AppearanceFragment : SettingsPageFragment() {
         prefs.sidebarOnRight = true
         prefs.sidebarCentre = SidebarSettings.CENTRE_DEFAULT
         prefs.sidebarCentreLand = Float.NaN
-        update(prefs.look.appearanceReset())
+        update(prefs.resetAppearanceLook())
         ExtendService.instance?.controller?.onSidebarSettingsChanged(true)
     }
 
@@ -322,21 +294,7 @@ class AppearanceFragment : SettingsPageFragment() {
 
     private fun buildThemeRows() {
         val themeSection = addSection(getString(R.string.look_section_theme))
-        val themes = buildList {
-            add(LookTheme.GRAPHITE to getString(R.string.look_theme_graphite))
-            add(LookTheme.AMOLED to getString(R.string.look_theme_amoled))
-            add(LookTheme.LIGHT to getString(R.string.look_theme_light))
-            if (LookAndroid.hasSystemColors) add(LookTheme.YOU to getString(R.string.look_theme_you))
-            add(LookTheme.BERRY to getString(R.string.look_theme_berry))
-            add(LookTheme.SAGE to getString(R.string.look_theme_sage))
-            add(LookTheme.CURRANT to getString(R.string.look_theme_currant))
-            add(LookTheme.DAWN to getString(R.string.look_theme_dawn))
-            add(LookTheme.IVORY to getString(R.string.look_theme_ivory))
-            add(LookTheme.BISCUIT to getString(R.string.look_theme_biscuit))
-            add(LookTheme.WHEAT to getString(R.string.look_theme_wheat))
-            add(LookTheme.ROSE to getString(R.string.look_theme_rose))
-            add(LookTheme.AQUA to getString(R.string.look_theme_aqua))
-        }
+        val themes = overlayThemes(LookAndroid.hasSystemColors).map { it to getString(it.labelRes()) }
         choice(
             themeSection,
             RowText(getString(R.string.look_theme), getString(R.string.look_theme_desc)),
@@ -346,7 +304,7 @@ class AppearanceFragment : SettingsPageFragment() {
                 themes.map { (theme, name) -> withDots(name, theme) }
             )
         ) { i ->
-            look.copy(theme = themes[i].first)
+            prefs.lookForTheme(themes[i].first)
         }
         choice(
             themeSection,
@@ -520,12 +478,6 @@ class AppearanceFragment : SettingsPageFragment() {
             orientation = LinearLayout.VERTICAL
             visibility = if (colorsOpen) View.VISIBLE else View.GONE
         }
-        val allKeys = OVERLAY_COLOR_KEYS + STATUS_COLOR_KEYS
-        val foldSummary = {
-            if (colorsOpen) getString(R.string.look_colors_open) else resources.getQuantityString(
-                R.plurals.look_colors_closed, allKeys.size, allKeys.size
-            )
-        }
         val foldRow = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -535,7 +487,9 @@ class AppearanceFragment : SettingsPageFragment() {
             isFocusable = true
             background = selectableItemBackground()
         }
-        val foldText = textColumn(getString(R.string.look_colors_title), foldSummary())
+        val foldText = textColumn(getString(R.string.look_colors_title), "")
+        colorSummaryView = foldText.getChildAt(1) as TextView
+        foldRow.updateFoldState()
         foldRow.addView(foldText, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         val chevron = TextView(requireContext()).apply {
             text = if (colorsOpen) "\u25B4" else "\u25BE"
@@ -551,7 +505,7 @@ class AppearanceFragment : SettingsPageFragment() {
         )
         foldRow.setOnClickListener {
             colorsOpen = !colorsOpen
-            (foldText.getChildAt(1) as? TextView)?.text = foldSummary()
+            foldRow.updateFoldState()
             chevron.text = if (colorsOpen) "\u25B4" else "\u25BE"
             animateFold()
             colorsBody.visibility = if (colorsOpen) View.VISIBLE else View.GONE
@@ -559,42 +513,53 @@ class AppearanceFragment : SettingsPageFragment() {
         section.addView(foldRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         section.addView(colorsBody, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addColorRows(colorsBody)
+        refreshColorRows()
     }
 
-    /** All overlay colours, then the status title, then the status colours. */
+    private fun View.updateFoldState() {
+        androidx.core.view.ViewCompat.setStateDescription(
+            this, getString(if (colorsOpen) R.string.look_expanded else R.string.look_collapsed)
+        )
+    }
+
     private fun addColorRows(body: LinearLayout) {
-        OVERLAY_COLOR_KEYS.forEach { key ->
-            colorRow(
-                body, key,
-                RowText(colorName(key), colorSummary(key)), palette.of(key)
-            ) { showColorPicker(key) }
+        overlayGroups.forEach { (heading, keys) ->
+            body.addView(TextView(requireContext()).apply {
+                text = getString(heading)
+                textSize = STATUS_TITLE_SP
+                isAllCaps = true
+                letterSpacing = STATUS_TITLE_LETTER_SPACING
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(themeColor(android.R.attr.textColorSecondary))
+                setPadding(dp(ROW_PAD_H_DP), dp(STATUS_TITLE_PAD_TOP_DP), dp(ROW_PAD_H_DP), dp(STATUS_TITLE_PAD_BOTTOM_DP))
+            })
+            keys.forEach { key ->
+                colorRow(body, key, RowText(colorName(key), colorSummary(key)), palette.of(key)) { showColorPicker(key) }
+            }
         }
-        body.addView(TextView(requireContext()).apply {
-            text = getString(R.string.look_section_status_colors)
-            textSize = STATUS_TITLE_SP
-            isAllCaps = true
-            letterSpacing = STATUS_TITLE_LETTER_SPACING
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(themeColor(android.R.attr.textColorSecondary))
-            setPadding(dp(ROW_PAD_H_DP), dp(STATUS_TITLE_PAD_TOP_DP), dp(ROW_PAD_H_DP), dp(STATUS_TITLE_PAD_BOTTOM_DP))
+        val reset = MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setText(R.string.look_reset_colors)
+            applyPrimaryText(requireContext().appColors)
+            setOnClickListener { confirmColorReset() }
+        }
+        resetColors = reset
+        body.addView(reset, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(ROW_PAD_H_DP), dp(8), dp(ROW_PAD_H_DP), dp(12))
         })
-        STATUS_COLOR_KEYS.forEach { key ->
-            colorRow(
-                body, key,
-                RowText(colorName(key), colorSummary(key)), palette.of(key)
-            ) { showColorPicker(key) }
-        }
     }
 
-    /** [name] with the theme's own bar, tile and accent colours as dots after it. */
-    private fun withDots(name: String, theme: LookTheme): CharSequence {
-        val p = LookAndroid.palette(requireContext(), LookSettings(theme = theme))
-        val dots = DotsSpan(intArrayOf(p.barFill, p.tile, p.accent), dp(DOT_RADIUS_DP).toFloat(), dp(1).toFloat(),
-            withAlpha(themeColor(android.R.attr.textColorPrimary), DOT_OUTLINE_ALPHA))
-        // The span stands in for one space, so TalkBack still reads only the name.
-        return SpannableString("$name  ").apply {
-            setSpan(dots, name.length + 1, name.length + 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
+    private fun confirmColorReset() {
+        val theme = look.theme
+        activeDialog?.dismiss()
+        activeDialog = MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.look_reset_confirm)
+            .setMessage(getString(R.string.look_reset_explain, getString(theme.labelRes())))
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.look_reset_colors) { _, _ ->
+                if (isAdded && view != null && prefs.look.theme == theme) saveColors(emptyMap())
+            }
+            .setOnDismissListener { if (activeDialog === it) activeDialog = null }
+            .showThemed()
     }
 
     private fun colorRow(
@@ -627,30 +592,16 @@ class AppearanceFragment : SettingsPageFragment() {
     }
 
     private fun showColorPicker(key: ColorKey) {
-        val pick = ColorPick(look.colors[key] ?: palette.of(key))
-        previewColor(key, pick.color)
-        val dialogBody = ScrollView(requireContext()).apply {
-            addView(
-                pickerPanel(key, pick), FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            )
-        }
-        activeDialog?.dismiss()
-        var dialog: androidx.appcompat.app.AlertDialog? = null
-        dialog = MaterialAlertDialogBuilder(requireContext())
-            .setTitle(titleFor(key))
-            .setView(dialogBody)
-            .setNegativeButton(R.string.action_cancel, null)
-            .setNeutralButton(R.string.look_use_theme) { _, _ -> saveColors(look.colors - key) }
-            .setPositiveButton(R.string.action_apply) { _, _ -> saveColors(look.colors + (key to pick.color)) }
-            .setOnDismissListener {
-                if (activeDialog === dialog) {
-                    activeDialog = null
-                    previewHighlight = null
-                    if (isAdded && view != null) updatePreview()
-                }
+        val theme = look.theme
+        pickColor(colorName(key), colorSummary(key), look.colors[key] ?: palette.of(key),
+            preview = { previewColor(key, it) },
+            dismissed = {
+                previewHighlight = null
+                if (isAdded && view != null) updatePreview()
             }
-            .show()
-        activeDialog = dialog
+        ) { value ->
+            if (prefs.look.theme == theme) saveColors(if (value == null) look.colors - key else look.colors + (key to value))
+        }
     }
 
     private fun saveColors(colors: Map<ColorKey, Int>) {
@@ -661,153 +612,19 @@ class AppearanceFragment : SettingsPageFragment() {
 
     private fun previewColor(key: ColorKey, color: Int) {
         val tempLook = look.copy(colors = look.colors + (key to color))
-        val tempPalette = LookAndroid.palette(requireContext(), tempLook)
+        val tempPalette = LookAndroid.palette(requireContext().applicationContext, tempLook)
         previewHighlight = key
         preview?.update(tempLook, tempPalette, key)
     }
 
-    /** The colour being picked, with the hue, saturation and brightness the slider works on. */
-    private class ColorPick(var color: Int) {
-        private val hsv = FloatArray(HSV_ARRAY_SIZE)
-        val hue: Float get() = HueSliderSpec.clampInitialHue(hsv[0])
+    private fun colorName(key: ColorKey): String = getString(key.labelRes())
 
-        init {
-            readHsv()
-        }
-
-        fun choose(c: Int) {
-            color = c
-            readHsv()
-        }
-
-        fun turnHue(hue: Float) {
-            hsv[0] = hue
-            color = Color.HSVToColor(hsv)
-        }
-
-        /** A grey or black start gets some colour, or the hue slider would change nothing. */
-        private fun readHsv() {
-            Color.colorToHSV(color, hsv)
-            if (hsv[1] < HSV_MIN_CHANNEL) hsv[1] = HSV_FALLBACK_SATURATION
-            if (hsv[2] < HSV_MIN_CHANNEL) hsv[2] = HSV_FALLBACK_VALUE
-        }
-    }
-
-    private fun pickerPanel(key: ColorKey, pick: ColorPick): LinearLayout {
-        val panel = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(PICKER_PAD_H_DP), dp(PICKER_PAD_TOP_DP), dp(PICKER_PAD_H_DP), dp(PICKER_PAD_BOTTOM_DP))
-        }
-        val desc = TextView(requireContext()).apply {
-            text = colorSummary(key)
-            textSize = PICKER_DESC_SP
-            setTextColor(themeColor(android.R.attr.textColorSecondary))
-            setPadding(0, 0, 0, dp(PICKER_DESC_BOTTOM_DP))
-        }
-        panel.addView(desc)
-        val sample = View(requireContext()).apply { background = colorSwatch(pick.color) }
-        val showPick = {
-            sample.background = colorSwatch(pick.color)
-            previewColor(key, pick.color)
-        }
-        panel.addView(sample, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(PICKER_SAMPLE_HEIGHT_DP)))
-        val hueText = TextView(requireContext()).apply {
-            text = getString(R.string.look_hue)
-            textSize = PICKER_HUE_LABEL_SP
-            setTextColor(themeColor(android.R.attr.textColorSecondary))
-            setPadding(0, dp(PICKER_HUE_TOP_DP), 0, 0)
-        }
-        panel.addView(hueText)
-        val hue = hueSlider(pick, showPick)
-        panel.addView(hue, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(HUE_SLIDER_HEIGHT_DP)))
-        val presets = presetRow { color ->
-            pick.choose(color)
-            hue.value = pick.hue
-            showPick()
-        }
-        panel.addView(
-            presets,
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(PRESET_SCROLL_HEIGHT_DP)).apply {
-                topMargin = dp(PRESET_SCROLL_TOP_GAP_DP)
-            }
-        )
-        return panel
-    }
-
-    private fun hueSlider(pick: ColorPick, showPick: () -> Unit) = Slider(requireContext()).apply {
-        valueFrom = HueSliderSpec.MIN_HUE
-        valueTo = HueSliderSpec.MAX_HUE
-        stepSize = HueSliderSpec.STEP_SIZE
-        value = pick.hue
-        contentDescription = getString(R.string.look_hue)
-        addOnChangeListener { _, value, fromUser ->
-            if (fromUser) {
-                pick.turnHue(value)
-                showPick()
-            }
-        }
-    }
-
-    private fun presetRow(onPick: (Int) -> Unit): View {
-        val swatches = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val swatchScroll = HorizontalScrollView(requireContext()).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(swatches)
-        }
-        PRESET_COLORS.forEach { color ->
-            val swatch = MaterialButton(requireContext()).apply {
-                text = ""
-                minWidth = dp(PRESET_SWATCH_SIZE_DP)
-                minimumHeight = dp(PRESET_SWATCH_SIZE_DP)
-                insetTop = 0
-                insetBottom = 0
-                setPadding(0, 0, 0, 0)
-                backgroundTintList = ColorStateList.valueOf(color)
-                strokeWidth = dp(1)
-                strokeColor = ColorStateList.valueOf(faintOutline())
-                contentDescription = getString(R.string.look_color_preset, hex(color))
-                setOnClickListener { onPick(color) }
-            }
-            swatches.addView(swatch, LinearLayout.LayoutParams(
-                dp(PRESET_SWATCH_SIZE_DP), dp(PRESET_SWATCH_SIZE_DP)
-            ).apply { marginEnd = dp(PRESET_SWATCH_GAP_DP) })
-        }
-        return swatchScroll
-    }
-
-    private fun titleFor(key: ColorKey): String = colorName(key)
-
-    private fun colorName(key: ColorKey): String = when (key) {
-        ColorKey.FRAME -> getString(R.string.look_color_frame)
-        ColorKey.BAR -> getString(R.string.look_color_bar)
-        ColorKey.ACCENT -> getString(R.string.look_color_accent)
-        ColorKey.TILE -> getString(R.string.look_color_tile)
-        ColorKey.TEXT -> getString(R.string.look_color_text)
-        ColorKey.CLOSE -> getString(R.string.look_color_close)
-        ColorKey.LIVE -> getString(R.string.look_color_live)
-        ColorKey.CAPPED -> getString(R.string.look_color_capped)
-        ColorKey.ASLEEP -> getString(R.string.look_color_asleep)
-        ColorKey.STALLED -> getString(R.string.look_color_stalled)
-    }
-
-    private fun colorSummary(key: ColorKey): String = when (key) {
-        ColorKey.FRAME -> getString(R.string.look_color_frame_desc)
-        ColorKey.BAR -> getString(R.string.look_color_bar_desc)
-        ColorKey.ACCENT -> getString(R.string.look_color_accent_desc)
-        ColorKey.TILE -> getString(R.string.look_color_tile_desc)
-        ColorKey.TEXT -> getString(R.string.look_color_text_desc)
-        ColorKey.CLOSE -> getString(R.string.look_color_close_desc)
-        ColorKey.LIVE -> getString(R.string.look_color_live_desc)
-        ColorKey.CAPPED -> getString(R.string.look_color_capped_desc)
-        ColorKey.ASLEEP -> getString(R.string.look_color_asleep_desc)
-        ColorKey.STALLED -> getString(R.string.look_color_stalled_desc)
-    }
+    private fun colorSummary(key: ColorKey): String =
+        if (key == ColorKey.AWAKE && key !in look.colors) getString(R.string.look_awake_inherits)
+        else getString(key.detailRes())
 
     override fun onLookShown() {
-        palette = LookAndroid.palette(requireContext(), look)
+        palette = LookAndroid.palette(requireContext().applicationContext, look)
         refreshColorRows()
         refreshDependentRows()
         updatePreview()
@@ -832,50 +649,28 @@ class AppearanceFragment : SettingsPageFragment() {
     }
 
     private fun refreshColorRows() {
+        val count = look.colors.size
+        resetColors?.isEnabled = count > 0
+        colorSummaryView?.text = if (count == 0) getString(R.string.look_colors_default) else withColorDots(
+            resources.getQuantityString(R.plurals.look_colors_closed, count, count),
+            look.colors.keys.sortedBy { it.ordinal }.take(3).map { palette.of(it) }.toIntArray()
+        )
         colorRows.forEach { (key, views) ->
             val color = palette.of(key)
-            views.first.contentDescription = getString(R.string.look_change_color, colorName(key), hex(color))
+            val name = if (key in look.colors) getString(R.string.look_color_custom, colorName(key)) else colorName(key)
+            val copy = (views.first as LinearLayout).getChildAt(0) as LinearLayout
+            (copy.getChildAt(0) as TextView).text = name
+            (copy.getChildAt(1) as TextView).text = colorSummary(key)
+            views.first.contentDescription = getString(R.string.look_change_color, name, hex(color))
             views.second.background = colorSwatch(color)
         }
     }
 
     private fun updatePreview() {
-        palette = LookAndroid.palette(requireContext(), look)
+        palette = LookAndroid.palette(requireContext().applicationContext, look)
         val previewView = preview ?: return
         previewView.update(look, palette, previewHighlight)
         previewView.invalidate()
-    }
-
-    private fun colorSwatch(color: Int) = android.graphics.drawable.GradientDrawable().apply {
-        cornerRadius = dp(SWATCH_CORNER_RADIUS_DP).toFloat()
-        setColor(color)
-        setStroke(dp(1), faintOutline())
-    }
-
-    private class DotsSpan(
-        private val colors: IntArray, private val radius: Float, private val stroke: Float, private val outline: Int
-    ) : ReplacementSpan() {
-        private val step = radius * DOT_STEP_FACTOR
-
-        override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
-            (step * colors.size + radius).roundToInt()
-
-        override fun draw(
-            c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint
-        ) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            val cy = y + (paint.ascent() + paint.descent()) / 2f
-            colors.forEachIndexed { i, color ->
-                val cx = x + radius * 2f + i * step
-                p.style = Paint.Style.FILL
-                p.color = color
-                c.drawCircle(cx, cy, radius, p)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = stroke
-                p.color = outline
-                c.drawCircle(cx, cy, radius, p)
-            }
-        }
     }
 
     private class LookPreviewView(context: android.content.Context) : View(context) {
@@ -934,7 +729,9 @@ class AppearanceFragment : SettingsPageFragment() {
             palette = p
             highlight = highlightKey
             val rings = if (highlightKey == ColorKey.STALLED) stalledRings else baseRings
-            handle.setLook(p.barFill, s.corners.handleDp)
+            // Same fill and transparency rule as the real handle window.
+            val handleFill = withAlpha(p.of(ColorKey.HANDLE), p.barFill ushr ALPHA_SHIFT_BITS)
+            handle.setLook(handleFill, s.corners.handleDp)
             if (width > 0 && height > 0) {
                 val hw = d(s.handleThickDp.toFloat()).toInt().coerceIn(
                     d(HANDLE_MIN_THICK_DP).toInt(), d(HANDLE_MAX_THICK_DP).toInt()
@@ -1025,7 +822,8 @@ class AppearanceFragment : SettingsPageFragment() {
         private fun drawBar(canvas: Canvas) {
             rect.set(bar)
             paint.style = Paint.Style.FILL
-            paint.color = palette.barFill
+            // Keep the sidebar's own colour and only take the see-through alpha from barFill.
+            paint.color = withAlpha(palette.of(ColorKey.BAR), palette.barFill ushr ALPHA_SHIFT_BITS)
             val barR = d((look.corners.barDp * BAR_RADIUS_SCALE).coerceAtLeast(BAR_MIN_RADIUS_DP))
             canvas.drawRoundRect(rect, barR, barR, paint)
             if (highlight == ColorKey.BAR) drawHighlightRect(canvas, rect, barR)
@@ -1120,7 +918,7 @@ class AppearanceFragment : SettingsPageFragment() {
             val pillH = d(DOCK_PILL_HEIGHT_DP)
             rect.set(pill)
             paint.style = Paint.Style.FILL
-            paint.color = palette.dock
+            paint.color = palette.of(ColorKey.TILE)
             canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = d(1f)
@@ -1155,16 +953,16 @@ class AppearanceFragment : SettingsPageFragment() {
                     DOCK_CLOSE_INDEX -> drawCloseItem(canvas, cx, iconY)
                     else -> {
                         paint.style = Paint.Style.FILL
-                        paint.color = palette.text
+                        paint.color = palette.of(ColorKey.ACTION_ICONS)
                         canvas.drawCircle(cx, iconY, d(DOCK_DOT_RADIUS_DP), paint)
-                        if (highlight == ColorKey.TEXT && i == 0) drawHighlightCircle(
+                        if (highlight == ColorKey.ACTION_ICONS && i == 0) drawHighlightCircle(
                             canvas, cx, iconY, d(TEXT_HIGHLIGHT_RADIUS_DP)
                         )
                     }
                 }
                 // Mini label bar under each dock icon
                 paint.style = Paint.Style.FILL
-                paint.color = if (i == DOCK_AWAKE_INDEX) palette.accent else withAlpha(palette.text, DOCK_LABEL_ALPHA)
+                paint.color = palette.of(ColorKey.ACTION_LABELS)
                 tmpRect.set(
                     cx - d(DOCK_LABEL_HALF_WIDTH_DP), labelY - d(1f),
                     cx + d(DOCK_LABEL_HALF_WIDTH_DP), labelY + d(1f)
@@ -1174,7 +972,7 @@ class AppearanceFragment : SettingsPageFragment() {
             }
         }
 
-        /** Active Awake pill with accent glow. */
+        /** Same filled capsule, moon and check as the panel. */
         private fun drawAwakeItem(canvas: Canvas, cx: Float, iconY: Float) {
             tmpRect.set(
                 cx - d(AWAKE_PILL_HALF_WIDTH_DP),
@@ -1182,27 +980,21 @@ class AppearanceFragment : SettingsPageFragment() {
                 cx + d(AWAKE_PILL_HALF_WIDTH_DP),
                 iconY + d(AWAKE_PILL_HALF_HEIGHT_DP)
             )
-            paint.style = Paint.Style.FILL
-            paint.color = withAlpha(palette.accent, AWAKE_GLOW_ALPHA)
-            canvas.drawRoundRect(tmpRect, d(AWAKE_PILL_RADIUS_DP), d(AWAKE_PILL_RADIUS_DP), paint)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = d(1f)
-            paint.color = palette.accent
-            canvas.drawRoundRect(tmpRect, d(AWAKE_PILL_RADIUS_DP), d(AWAKE_PILL_RADIUS_DP), paint)
-            paint.style = Paint.Style.FILL
-            paint.color = palette.accent
-            canvas.drawCircle(cx, iconY, d(AWAKE_DOT_RADIUS_DP), paint)
-            if (highlight == ColorKey.ACCENT) drawHighlightRect(canvas, tmpRect, d(AWAKE_PILL_RADIUS_DP))
+            drawActiveAwake(canvas, tmpRect, palette)
+            if (highlight == ColorKey.AWAKE || (highlight == ColorKey.ACCENT && ColorKey.AWAKE !in look.colors)) {
+                drawHighlightRect(canvas, tmpRect, d(AWAKE_PILL_RADIUS_DP))
+            }
         }
 
         /** Coral Close circular badge. */
         private fun drawCloseItem(canvas: Canvas, cx: Float, iconY: Float) {
+            val closeColor = palette.of(ColorKey.CLOSE)
             paint.style = Paint.Style.FILL
-            paint.color = blend(palette.dock, palette.close, CLOSE_BADGE_TINT_FRACTION)
+            paint.color = blend(palette.of(ColorKey.TILE), closeColor, CLOSE_BADGE_TINT_FRACTION)
             canvas.drawCircle(cx, iconY, d(CLOSE_BADGE_RADIUS_DP), paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = d(CLOSE_CROSS_STROKE_DP)
-            paint.color = palette.close
+            paint.color = closeColor
             val s = d(CLOSE_CROSS_HALF_DP)
             canvas.drawLine(cx - s, iconY - s, cx + s, iconY + s, paint)
             canvas.drawLine(cx + s, iconY - s, cx - s, iconY + s, paint)
@@ -1213,20 +1005,20 @@ class AppearanceFragment : SettingsPageFragment() {
         private fun drawPlus(canvas: Canvas) {
             val plusR = d(PLUS_BUTTON_RADIUS_DP)
             paint.style = Paint.Style.FILL
-            paint.color = palette.tile
+            paint.color = palette.of(ColorKey.PLUS_BACKGROUND)
             canvas.drawCircle(barCx, plusY, plusR, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = d(PLUS_RING_STROKE_DP)
             paint.pathEffect = dashEffect
-            paint.color = palette.accent
+            paint.color = palette.of(ColorKey.PLUS_RING)
             canvas.drawCircle(barCx, plusY, plusR, paint)
             paint.pathEffect = null
-            paint.color = palette.text
+            paint.color = palette.of(ColorKey.PLUS_SYMBOL)
             paint.strokeWidth = d(PLUS_SIGN_STROKE_DP)
             val ps = d(PLUS_SIGN_HALF_DP)
             canvas.drawLine(barCx - ps, plusY, barCx + ps, plusY, paint)
             canvas.drawLine(barCx, plusY - ps, barCx, plusY + ps, paint)
-            if (highlight == ColorKey.ACCENT || highlight == ColorKey.TILE) {
+            if (highlight == ColorKey.PLUS_RING || highlight == ColorKey.PLUS_SYMBOL || highlight == ColorKey.PLUS_BACKGROUND) {
                 drawHighlightCircle(canvas, barCx, plusY, plusR + d(PLUS_HIGHLIGHT_EXTRA_DP))
             }
         }
@@ -1270,6 +1062,22 @@ class AppearanceFragment : SettingsPageFragment() {
             canvas.drawCircle(barCx, y, ringR - d(RING_INNER_INSET_DP), paint)
             paint.color = palette.text
             canvas.drawCircle(barCx, y, d(RING_ICON_DOT_RADIUS_DP), paint)
+            if (index == 0) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = d(1.2f)
+                paint.color = palette.of(ColorKey.SELECTED)
+                canvas.drawCircle(barCx, y, ringR - d(RING_INNER_INSET_DP), paint)
+                paint.style = Paint.Style.FILL
+                val bx = barCx + ringR * 0.7f
+                val by = y + ringR * 0.7f
+                val badge = palette.of(ColorKey.BADGE)
+                paint.color = badge
+                canvas.drawCircle(bx, by, d(4f), paint)
+                paint.color = contrastInk(badge)
+                canvas.drawCircle(bx, by, d(2.4f), paint)
+                paint.color = badge
+                canvas.drawCircle(bx + d(1f), by - d(0.7f), d(2f), paint)
+            }
 
             // Caption under ring
             val cap = captionLabels[index]
@@ -1283,7 +1091,7 @@ class AppearanceFragment : SettingsPageFragment() {
 
         /** True for the ring that shows the colour being edited. */
         private fun isEditedRing(index: Int): Boolean = when (highlight) {
-            ColorKey.LIVE, ColorKey.TEXT -> index == 0
+            ColorKey.LIVE, ColorKey.TEXT, ColorKey.SELECTED, ColorKey.BADGE -> index == 0
             ColorKey.CAPPED -> index == 1
             ColorKey.ASLEEP, ColorKey.STALLED -> index == 2
             else -> false
@@ -1328,35 +1136,12 @@ class AppearanceFragment : SettingsPageFragment() {
             canvas.drawCircle(cx, cy, radius, paint)
         }
 
-        private fun colorLabel(key: ColorKey): String = when (key) {
-            ColorKey.FRAME -> context.getString(R.string.look_color_frame)
-            ColorKey.BAR -> context.getString(R.string.look_color_bar)
-            ColorKey.ACCENT -> context.getString(R.string.look_color_accent)
-            ColorKey.TILE -> context.getString(R.string.look_color_tile)
-            ColorKey.TEXT -> context.getString(R.string.look_color_text)
-            ColorKey.CLOSE -> context.getString(R.string.look_color_close)
-            ColorKey.LIVE -> context.getString(R.string.look_color_live)
-            ColorKey.CAPPED -> context.getString(R.string.look_color_capped)
-            ColorKey.ASLEEP -> context.getString(R.string.look_color_asleep)
-            ColorKey.STALLED -> context.getString(R.string.look_color_stalled)
-        }
+        private fun colorLabel(key: ColorKey): String = context.getString(key.labelRes())
 
         private fun d(dp: Float): Float = dp * density
     }
 
     companion object {
         private const val KEY_COLORS_OPEN = "colorsOpen"
-        private val OVERLAY_COLOR_KEYS = listOf(
-            ColorKey.FRAME, ColorKey.BAR, ColorKey.ACCENT, ColorKey.TILE, ColorKey.TEXT, ColorKey.CLOSE
-        )
-        private val STATUS_COLOR_KEYS = listOf(
-            ColorKey.LIVE, ColorKey.CAPPED, ColorKey.ASLEEP, ColorKey.STALLED
-        )
-        private val PRESET_COLORS = intArrayOf(
-            0xFF000000.toInt(), 0xFF121417.toInt(), 0xFF2B2F36.toInt(), 0xFF697386.toInt(),
-            0xFF9BA3AF.toInt(), 0xFFE6E8EC.toInt(), 0xFFFFFFFF.toInt(),
-            0xFF3D7EFF.toInt(), 0xFF46B8D8.toInt(), 0xFF42A879.toInt(), 0xFFB3C947.toInt(),
-            0xFFFFC247.toInt(), 0xFFFF8B45.toInt(), 0xFFE35A59.toInt(), 0xFFC05CC7.toInt()
-        )
     }
 }

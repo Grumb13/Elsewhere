@@ -26,6 +26,7 @@ private const val CLAMP_MARGIN_DP = 16
 private const val DRAG_SCALE = 1.35f
 private const val DRAG_SCALE_MS = 120L
 private const val RELEASE_SCALE_MS = 140L
+private const val ALPHA_CHANNEL_SHIFT = 24
 
 /**
  * Lab 8: the collapsed sidebar - a slim black handle in the screen edge
@@ -139,7 +140,8 @@ class SidebarHandleWindow(
         bodyH = ctx.dp(s.handleLenDp)
         winW = maxOf(ctx.dp(s.gripDp), tabW)
         openPx = LookRules.openDistancePx(s, density, slop)
-        drawable.setLook(p.barFill, s.corners.handleDp)
+        val handleFill = withAlpha(p.of(ColorKey.HANDLE), p.barFill ushr ALPHA_CHANNEL_SHIFT)
+        drawable.setLook(handleFill, s.corners.handleDp)
         params.width = winW
         params.height = winH
         view.updateDrawableBounds()

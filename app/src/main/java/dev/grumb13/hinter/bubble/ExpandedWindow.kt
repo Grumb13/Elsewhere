@@ -110,6 +110,7 @@ private const val APP_MENU_MIN_ANCHOR_WIDTH_DP = 288
 private const val APP_MENU_MIN_HEIGHT_DP = 160
 private const val APP_MENU_BAR_GAP_DP = 10
 private const val MUTED_LABEL_ALPHA = 0xD8
+private const val ALPHA_CHANNEL_SHIFT = 24
 private const val TILE_BADGE_TINT_FRACTION = 0.24f
 private const val PLUS_STROKE_WIDTH_DP = 1.5f
 private const val PLUS_DASH_WIDTH_DP = 4f
@@ -732,7 +733,7 @@ class ExpandedWindow(
     private val appBadgeDot = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(palette.capped)
-        setStroke(ctx.dp(1), palette.dock)
+        setStroke(ctx.dp(1), palette.of(ColorKey.TILE))
     }
     private val appBadge = View(ctx).apply {
         background = InsetDrawable(appBadgeDot, ctx.dp(2))
@@ -1337,11 +1338,12 @@ class ExpandedWindow(
         val iconsChanged = s.iconSize != look.iconSize || s.names != look.names
         look = s
         palette = p
-        barShape.setLook(p.barFill, ctx.dpF(s.corners.barDp))
+        val sidebarFill = withAlpha(p.of(ColorKey.BAR), p.barFill ushr ALPHA_CHANNEL_SHIFT)
+        barShape.setLook(sidebarFill, ctx.dpF(s.corners.barDp))
         row.invalidate()
-        gearBg.setColor(p.barFill)
+        gearBg.setColor(sidebarFill)
         gearRipple.setColor(ColorStateList.valueOf(p.ripple))
-        gear.setColorFilter(p.text)
+        gear.setColorFilter(p.of(ColorKey.TEXT))
         cardRadius = ctx.dpF(s.corners.cardDp)
         card.setCardBackgroundColor(p.card)
         card.strokeWidth = 0
@@ -1351,14 +1353,14 @@ class ExpandedWindow(
         }
         bubbleFrame.applyPalette(p)
         liquidBridge.applyPalette(p)
-        pillBg.setColor(p.dock)
+        val dockFill = p.of(ColorKey.TILE)
+        pillBg.setColor(dockFill)
         pillBg.setStroke(ctx.dp(1), p.line)
         pillBg.cornerRadius = barH / 2f
         dockDividers.forEach { it.setBackgroundColor(p.line) }
         appBadgeDot.setColor(p.capped)
-        appBadgeDot.setStroke(ctx.dp(1), p.dock)
-        val mutedLabel = withAlpha(p.text, MUTED_LABEL_ALPHA)
-        dockActions.forEach { a -> applyDockActionLook(a, mutedLabel, p) }
+        appBadgeDot.setStroke(ctx.dp(1), dockFill)
+        dockActions.forEach { a -> applyDockActionLook(a, p) }
         awakeSwitch.applyLook(s, p)
         scrim.setBackgroundColor(p.scrim)
         picker.applyLook(s, p)
@@ -1370,26 +1372,30 @@ class ExpandedWindow(
         }
     }
 
-    private fun applyDockActionLook(a: DockAction, mutedLabel: Int, p: Palette) {
+    private fun applyDockActionLook(a: DockAction, p: Palette) {
+        val dockBg = p.of(ColorKey.TILE)
+        val closeColor = p.of(ColorKey.CLOSE)
+        val iconColor = p.of(ColorKey.ACTION_ICONS)
+        val labelColor = p.of(ColorKey.ACTION_LABELS)
         a.ripple.setColor(ColorStateList.valueOf(p.ripple))
         a.badgeBg?.setColor(
             when (a.kind) {
-                TILE_CLOSE -> blend(p.dock, p.close, TILE_BADGE_TINT_FRACTION)
-                TILE_STALLED -> blend(p.dock, p.stalled, TILE_BADGE_TINT_FRACTION)
-                else -> p.tile
+                TILE_CLOSE -> blend(dockBg, closeColor, TILE_BADGE_TINT_FRACTION)
+                TILE_STALLED -> blend(dockBg, p.stalled, TILE_BADGE_TINT_FRACTION)
+                else -> dockBg
             }
         )
         a.icon.setColorFilter(
             when (a.kind) {
-                TILE_CLOSE -> p.close
+                TILE_CLOSE -> closeColor
                 TILE_STALLED -> p.stalled
-                else -> p.text
+                else -> iconColor
             }
         )
         a.label.setTextColor(
             when (a.kind) {
                 TILE_STALLED -> p.stalled
-                else -> mutedLabel
+                else -> withAlpha(labelColor, MUTED_LABEL_ALPHA)
             }
         )
     }
@@ -1413,14 +1419,14 @@ class ExpandedWindow(
         ripple?.setColor(ColorStateList.valueOf(palette.ripple))
         val bg = ((ripple?.getDrawable(0) as? InsetDrawable)?.drawable ?: v.background) as? GradientDrawable
         bg?.apply {
-            setColor(palette.tile)
+            setColor(palette.of(ColorKey.PLUS_BACKGROUND))
             // The dashed rim of bg_plus_bubble has to follow the theme too.
             setStroke(
-                ctx.dpF(PLUS_STROKE_WIDTH_DP).toInt(), palette.accent,
+                ctx.dpF(PLUS_STROKE_WIDTH_DP).toInt(), palette.of(ColorKey.PLUS_RING),
                 ctx.dpF(PLUS_DASH_WIDTH_DP), ctx.dpF(PLUS_DASH_GAP_DP)
             )
         }
-        ((v as? FrameLayout)?.getChildAt(0) as? ImageView)?.setColorFilter(palette.text)
+        ((v as? FrameLayout)?.getChildAt(0) as? ImageView)?.setColorFilter(palette.of(ColorKey.PLUS_SYMBOL))
     }
 
     // ---- Lab 8: the sidebar ---------------------------------------------------
@@ -3180,7 +3186,7 @@ class ExpandedWindow(
     private fun irisReveal(shot: Bitmap, targetKey: String, waitForFirstFrame: Boolean) {
         val (initX, initY) =
             irisOrigin(targetKey, content.width.toFloat().coerceAtLeast(1f), content.height.toFloat().coerceAtLeast(1f))
-        val mask = IrisMaskView(ctx, shot, initX, initY, palette.frame)
+        val mask = IrisMaskView(ctx, shot, initX, initY, palette.of(ColorKey.FRAME))
         content.addView(
             mask, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
@@ -3360,11 +3366,13 @@ class ExpandedWindow(
 
     private fun dockBadgeBackground(hasCircleBadge: Boolean, kind: Int): GradientDrawable? {
         if (!hasCircleBadge) return null
+        val dockBg = palette.of(ColorKey.TILE)
+        val closeColor = palette.of(ColorKey.CLOSE)
         return GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(
-                if (kind == TILE_CLOSE) blend(palette.dock, palette.close, TILE_BADGE_TINT_FRACTION)
-                else blend(palette.dock, palette.stalled, TILE_BADGE_TINT_FRACTION)
+                if (kind == TILE_CLOSE) blend(dockBg, closeColor, TILE_BADGE_TINT_FRACTION)
+                else blend(dockBg, palette.stalled, TILE_BADGE_TINT_FRACTION)
             )
         }
     }
@@ -3374,9 +3382,9 @@ class ExpandedWindow(
             setImageResource(iconRes)
             setColorFilter(
                 when (kind) {
-                    TILE_CLOSE -> palette.close
+                    TILE_CLOSE -> palette.of(ColorKey.CLOSE)
                     TILE_STALLED -> palette.stalled
-                    else -> palette.text
+                    else -> palette.of(ColorKey.ACTION_ICONS)
                 }
             )
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -3423,7 +3431,10 @@ class ExpandedWindow(
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             includeFontPadding = false
-            setTextColor(if (kind == TILE_STALLED) palette.stalled else withAlpha(palette.text, MUTED_LABEL_ALPHA))
+            setTextColor(
+                if (kind == TILE_STALLED) palette.stalled
+                else withAlpha(palette.of(ColorKey.ACTION_LABELS), MUTED_LABEL_ALPHA)
+            )
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 

@@ -8,14 +8,15 @@
         android:layout_height="wrap_content">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                   android:layout_marginVertical="5dp" android:layout_marginHorizontal="10dp" >
-        <TextView android:layout_width="0dp" android:textSize="16sp" android:textStyle="bold" android:layout_weight="1" android:layout_height="wrap_content" android:id="@+id/time"
+        <TextView android:layout_width="0dp" android:textSize="16sp" android:textStyle="bold" android:layout_weight="1" android:layout_height="wrap_content" android:id="@+id/time" android:textColor="?android:attr/textColorPrimary"
                   tools:text="TIME"/>
-        <TextView android:layout_width="wrap_content" android:textSize="16sp" android:textStyle="bold" android:layout_height="wrap_content" android:id="@+id/level"
+        <TextView android:layout_width="wrap_content" android:textSize="16sp" android:textStyle="bold" android:layout_height="wrap_content" android:id="@+id/level" android:textColor="?android:attr/textColorPrimary"
                   tools:text="LEVEL"/>
     </LinearLayout>
 
     <TextView
             android:layout_width="match_parent" android:layout_marginHorizontal="10dp" android:layout_marginBottom="10dp"
-            android:layout_height="wrap_content" android:id="@+id/content" tools:text="log message"/>
+            android:layout_height="wrap_content" android:id="@+id/content"
+            android:textColor="?android:attr/textColorPrimary" tools:text="log message"/>
 
 </LinearLayout>

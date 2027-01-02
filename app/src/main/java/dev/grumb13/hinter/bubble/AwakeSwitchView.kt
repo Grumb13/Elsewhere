@@ -25,23 +25,20 @@ import kotlin.math.roundToInt
 private const val PILL_WIDTH_DP = 42f
 private const val PILL_HEIGHT_DP = 28f
 private const val MOON_ICON_DP = 20f
-private const val PILL_STROKE_DP = 1.35f
 private const val LABEL_TEXT_DP = 10f
 private const val PILL_CORNER_DP = 14f
-private const val DEFAULT_ON_FILL = 0x385FD38D
 private const val OFF_LABEL_ALPHA = 0xD8
 private const val DEFAULT_RIPPLE_COLOR = 0x33FFFFFF
-private const val ON_FILL_ALPHA = 0x36
-private const val ON_STROKE_ALPHA = 0xCC
 private const val ICON_CENTER_Y_FRACTION = 0.38f
 private const val POSITION_EPSILON = 0.01f
-private const val ALPHA_SHIFT = 24
+private const val ALPHA_MAX = 255
 private const val LABEL_Y_FRACTION = 0.765f
 
 /**
  * Concept B "Awake" action column in the Labeled Action Dock:
- * Renders the crescent moon inside a 44x28 dp capsule that illuminates smoothly
- * with a green glow fill and border when enabled, above a matching "Awake" label.
+ * Renders the crescent moon inside a 42x28 dp capsule that turns into a
+ * filled capsule with a contrast-ink moon and check mark when enabled,
+ * above a matching "Awake" label.
  */
 @SuppressLint("ViewConstructor")
 class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
@@ -50,11 +47,6 @@ class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
     private val iconSizePx = ctx.dpF(MOON_ICON_DP)
     private val labelText = ctx.getString(R.string.dock_label_awake)
     private val moon = ContextCompat.getDrawable(ctx, R.drawable.ic_moon)!!.mutate()
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = ctx.dpF(PILL_STROKE_DP)
-    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         // 1.7.0 (U9): follows the user's font scale like the other overlay labels (capped at 1.3).
@@ -66,11 +58,9 @@ class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
         cornerRadius = ctx.dpF(PILL_CORNER_DP)
     }
 
-    private var onFill = DEFAULT_ON_FILL
-    private var onStroke = 0xFF5FD38D.toInt()
-    private var onIcon = 0xFF5FD38D.toInt()
+    private var palette = Palette.graphite(true)
     private var offIcon = ContextCompat.getColor(ctx, R.color.sidebar_text)
-    private var offLabel = withAlpha(offIcon, OFF_LABEL_ALPHA)
+    private var labelColor = ContextCompat.getColor(ctx, R.color.sidebar_text)
     private var rippleColor = DEFAULT_RIPPLE_COLOR
     private var animSpeed = AnimSpeed.NORMAL
 
@@ -80,14 +70,11 @@ class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
         applyPalette(p)
     }
 
-    /** Applies the palette: on = glowing green capsule + green moon/label; off = crisp icon + label. */
+    /** Applies the palette: on = filled Awake capsule + contrast moon/check; off = crisp icon + label. */
     fun applyPalette(p: Palette) {
-        val activeColor = awakeOnColor(p)
-        onFill = withAlpha(activeColor, ON_FILL_ALPHA)
-        onStroke = withAlpha(activeColor, ON_STROKE_ALPHA)
-        onIcon = activeColor
-        offIcon = p.text
-        offLabel = withAlpha(p.text, OFF_LABEL_ALPHA)
+        palette = p
+        offIcon = p.of(ColorKey.ACTION_ICONS)
+        labelColor = p.of(ColorKey.ACTION_LABELS)
         rippleColor = p.ripple
         background = RippleDrawable(ColorStateList.valueOf(rippleColor), null, rippleMask)
         invalidate()
@@ -151,13 +138,6 @@ class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
         val halfW = pillW / 2f
         val halfH = pillH / 2f
         rect.set(cx - halfW, iconCy - halfH, cx + halfW, iconCy + halfH)
-        if (pos > POSITION_EPSILON) {
-            fillPaint.color = withAlpha(onFill, ((onFill ushr ALPHA_SHIFT) * pos).roundToInt())
-            canvas.drawRoundRect(rect, halfH, halfH, fillPaint)
-            strokePaint.color = withAlpha(onStroke, ((onStroke ushr ALPHA_SHIFT) * pos).roundToInt())
-            canvas.drawRoundRect(rect, halfH, halfH, strokePaint)
-        }
-
         val halfIcon = iconSizePx / 2f
         moon.setBounds(
             (cx - halfIcon).toInt(),
@@ -165,14 +145,27 @@ class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
             (cx + halfIcon).toInt(),
             (iconCy + halfIcon).toInt()
         )
-        val moonTint = ColorUtils.blendARGB(offIcon, onIcon, pos)
-        if (moonTint != lastMoonTint) {
-            lastMoonTint = moonTint
-            moon.setTint(moonTint)
+        if (offIcon != lastMoonTint) {
+            lastMoonTint = offIcon
+            moon.setTint(offIcon)
         }
+        moon.alpha = ((1f - pos) * ALPHA_MAX).roundToInt().coerceIn(0, ALPHA_MAX)
         moon.draw(canvas)
 
-        textPaint.color = ColorUtils.blendARGB(offLabel, onIcon, pos)
+        if (pos > POSITION_EPSILON) {
+            val alpha = (pos * ALPHA_MAX).roundToInt().coerceIn(0, ALPHA_MAX)
+            if (alpha >= ALPHA_MAX) {
+                drawActiveAwake(canvas, rect, palette)
+            } else {
+                val layer = canvas.saveLayerAlpha(rect, alpha)
+                drawActiveAwake(canvas, rect, palette)
+                canvas.restoreToCount(layer)
+            }
+        }
+
+        textPaint.color = ColorUtils.blendARGB(
+            withAlpha(labelColor, OFF_LABEL_ALPHA), labelColor, pos
+        )
         val labelY = height * LABEL_Y_FRACTION - (textPaint.descent() + textPaint.ascent()) / 2f
         canvas.drawText(labelText, cx, labelY, textPaint)
     }

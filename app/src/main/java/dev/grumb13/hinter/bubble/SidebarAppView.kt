@@ -153,16 +153,18 @@ class SidebarAppView(
             topMargin = ringSize - height + context.dp(1)
             badge.layoutParams = this
         }
-        label.setTextColor(p.text)
+        val badgeFill = p.of(ColorKey.BADGE)
+        val barColor = p.of(ColorKey.BAR)
+        label.setTextColor(p.of(ColorKey.TEXT))
         // 1.7.0 (U9): was 8.5/9.5 sp - too small to read on a phone.
         label.textSize = if (s.iconSize == IconSize.S) LABEL_TEXT_SP else LABEL_TEXT_LARGE_SP
-        badge.setColorFilter(p.ink)
-        badgeBg.setColor(p.accent)
-        badgeBg.setStroke(context.dp(2), p.bar)
+        badge.setColorFilter(contrastInk(badgeFill))
+        badgeBg.setColor(badgeFill)
+        badgeBg.setStroke(context.dp(2), barColor)
         track.color = p.track
-        outline.color = p.accent
+        outline.color = p.of(ColorKey.SELECTED)
         ownDot.color = p.capped
-        ownRim.color = p.bar
+        ownRim.color = barColor
         ownRim.strokeWidth = context.dpF(2f)
         setRing(state, force = true)
     }

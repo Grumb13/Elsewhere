@@ -580,9 +580,9 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             val active = idx == selectedIdx
             tv.background = GradientDrawable().apply {
                 cornerRadius = c.dpF(SEGMENT_CORNER_DP)
-                setColor(if (active) palette.accent else Color.TRANSPARENT)
+                setColor(if (active) palette.of(ColorKey.ACCENT) else Color.TRANSPARENT)
             }
-            tv.setTextColor(if (active) palette.ink else palette.cardMuted)
+            tv.setTextColor(if (active) contrastInk(palette.of(ColorKey.ACCENT)) else palette.cardMuted)
         }
     }
 
@@ -646,16 +646,17 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             )
         }
         fun styleToggle() {
+            val accent = palette.of(ColorKey.ACCENT)
             togglePill.text = c.getString(if (showOnScreen) R.string.bubble_awake_on else R.string.bubble_awake_off)
             togglePill.background = GradientDrawable().apply {
                 cornerRadius = c.dpF(TOGGLE_PILL_CORNER_DP)
                 setColor(
-                    if (showOnScreen) palette.accent else ColorUtils.blendARGB(
+                    if (showOnScreen) accent else ColorUtils.blendARGB(
                         palette.card, palette.cardText, CARD_TINT_FRACTION
                     )
                 )
             }
-            togglePill.setTextColor(if (showOnScreen) palette.ink else palette.cardMuted)
+            togglePill.setTextColor(if (showOnScreen) contrastInk(accent) else palette.cardMuted)
         }
         styleToggle()
         toggleRow.addView(toggleLabel, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))

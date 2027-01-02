@@ -2,6 +2,12 @@
 
 All notable changes to **Elsewhere** (formerly Hinter) are documented in this file.
 
+## [2.3.0] (118) — 2027-01-02
+
+- **App theme:** Home, Logs and the settings screens have their own theme and accent under Settings → App appearance. The default still follows Android, and the choice never changes the sidebar or panel.
+- **Colors:** the sidebar, handle and panel colors can be changed one by one, including the plus button, badge, stripe and action labels. Each theme remembers its own colors, and **Reset colors** restores only the current theme. Existing custom colors move to the theme in use.
+- **Awake:** the active button is now a filled capsule with a moon and a check mark, so it can be told apart without color. It uses the accent unless **Awake active** has its own color.
+
 ## [2.2.1] (117) — 2027-01-02
 
 - **Awake:** the moon button under the panel is now green in every theme while Awake is on. It used the theme accent before, which could be white or a muted colour.

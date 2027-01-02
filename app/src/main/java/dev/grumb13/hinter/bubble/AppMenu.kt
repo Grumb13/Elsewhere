@@ -172,8 +172,8 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         this.palette = palette
         if (rebuild) {
             bg.cornerRadius = ctx.dpF(CARD_CORNER_DP)
-            bg.setColor(withAlpha(palette.dock, CARD_BACKGROUND_ALPHA))
-            bg.setStroke(ctx.dp(1), withAlpha(palette.text, CARD_STROKE_ALPHA))
+            bg.setColor(withAlpha(palette.of(ColorKey.TILE), CARD_BACKGROUND_ALPHA))
+            bg.setStroke(ctx.dp(1), withAlpha(palette.of(ColorKey.TEXT), CARD_STROKE_ALPHA))
             body.removeAllViews()
             keys.clear()
             scroll.scrollTo(0, 0)
@@ -292,12 +292,12 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         })
         addView(LinearLayout(ctx).apply {
             orientation = VERTICAL
-            addView(text(state.label, TITLE_TEXT_SP, palette.text, bold = true))
+            addView(text(state.label, TITLE_TEXT_SP, palette.of(ColorKey.TEXT), bold = true))
             addView(
                 text(
                     ctx.getString(R.string.app_menu_only_this),
                     SMALL_TEXT_SP,
-                    withAlpha(palette.text, SUBTITLE_ALPHA)
+                    withAlpha(palette.of(ColorKey.TEXT), SUBTITLE_ALPHA)
                 )
             )
         }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
@@ -350,10 +350,10 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
     private fun groupHeader(title: String): View = LinearLayout(ctx).apply {
         orientation = VERTICAL
         setPadding(0, ctx.dp(GROUP_HEADER_TOP_DP), 0, 0)
-        addView(View(ctx).apply { setBackgroundColor(withAlpha(palette.text, DIVIDER_ALPHA)) },
+        addView(View(ctx).apply { setBackgroundColor(withAlpha(palette.of(ColorKey.TEXT), DIVIDER_ALPHA)) },
             LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(1)).apply { bottomMargin = ctx.dp(DIVIDER_GAP_DP) })
         addView(text(
-            title.uppercase(), GROUP_TITLE_TEXT_SP, withAlpha(palette.text, GROUP_TITLE_ALPHA), bold = true
+            title.uppercase(), GROUP_TITLE_TEXT_SP, withAlpha(palette.of(ColorKey.TEXT), GROUP_TITLE_ALPHA), bold = true
         ).apply {
             letterSpacing = GROUP_TITLE_LETTER_SPACING
         })
@@ -401,7 +401,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         val raw = choice?.label?.removePrefix(ctx.getString(R.string.app_menu_global, ""))
         val value = if (fps && raw?.toIntOrNull() != null) ctx.getString(R.string.app_menu_rate, raw.toInt())
             else raw ?: ctx.getString(R.string.app_menu_unavailable)
-        val color = if (source == ctx.getString(R.string.app_menu_custom)) palette.live else palette.text
+        val color = if (source == ctx.getString(R.string.app_menu_custom)) palette.live else palette.of(ColorKey.TEXT)
         val lockLabel = if (locked) ctx.getString(R.string.app_menu_locked, value) else null
         val summary = listOfNotNull(title, source, value.takeIf { it.isNotEmpty() }, lockLabel)
             .filter { it.isNotEmpty() }.joinToString(", ")
@@ -423,7 +423,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
         content.gravity = Gravity.CENTER_VERTICAL
         content.minimumHeight = ctx.dp(TOUCH_TARGET_DP)
         content.addView(
-            text(title, SECTION_TITLE_TEXT_SP, palette.text).apply { maxLines = MAX_WRAP_LINES },
+            text(title, SECTION_TITLE_TEXT_SP, palette.of(ColorKey.TEXT)).apply { maxLines = MAX_WRAP_LINES },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
         if (source.isNotEmpty()) content.addView(text(source, SMALL_TEXT_SP, withAlpha(color, SOURCE_ALPHA)).apply {
@@ -464,7 +464,7 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
             row.addView(pills(items))
             if (note != null) {
                 row.addView(
-                    text(note, SMALL_TEXT_SP, withAlpha(palette.text, NOTE_ALPHA)).apply {
+                    text(note, SMALL_TEXT_SP, withAlpha(palette.of(ColorKey.TEXT), NOTE_ALPHA)).apply {
                         maxLines = MAX_WRAP_LINES
                     }
                 )
@@ -492,13 +492,13 @@ class AppMenuView(private val ctx: Context, private val listener: Listener) : Li
             val pillBg = GradientDrawable().apply {
                 cornerRadius = ctx.dpF(PILL_CORNER_DP)
                 if (p.selected) {
-                    setColor(blend(palette.dock, palette.live, PILL_SELECTED_TINT_FRACTION))
+                    setColor(blend(palette.of(ColorKey.TILE), palette.live, PILL_SELECTED_TINT_FRACTION))
                     setStroke(ctx.dp(1), withAlpha(palette.live, PILL_SELECTED_STROKE_ALPHA))
                 } else {
-                    setColor(withAlpha(palette.text, PILL_FILL_ALPHA))
+                    setColor(withAlpha(palette.of(ColorKey.TEXT), PILL_FILL_ALPHA))
                 }
             }
-            val v = text(p.label, SMALL_TEXT_SP, if (p.selected) palette.live else palette.text, bold = true).apply {
+            val v = text(p.label, SMALL_TEXT_SP, if (p.selected) palette.live else palette.of(ColorKey.TEXT), bold = true).apply {
                 gravity = Gravity.CENTER
                 background = pillBg
                 setPadding(ctx.dp(2), 0, ctx.dp(2), 0)

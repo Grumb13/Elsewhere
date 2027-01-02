@@ -91,6 +91,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/main_show_bubble"
+                            android:textColor="?android:attr/textColorPrimary"
                             android:textSize="20sp"
                             android:textStyle="bold"/>
                     <TextView
@@ -98,7 +99,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:textColor="@color/muted"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp"/>
                 </LinearLayout>
 
@@ -139,11 +140,11 @@
                 <com.google.android.material.button.MaterialButton
                         android:id="@+id/addApp"
                         style="@style/Widget.Material3.Button.TextButton"
-                        android:textColor="@color/accent"
+                        android:textColor="?attr/colorPrimary"
                         app:icon="@drawable/ic_add"
                         app:iconSize="18dp"
                         app:iconPadding="4dp"
-                        app:iconTint="@color/accent"
+                        app:iconTint="?attr/colorPrimary"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:minHeight="48dp"
@@ -170,7 +171,7 @@
                         android:id="@+id/emptyTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textColor="@color/on_surface"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="17sp"
                         android:textStyle="bold"/>
                 <TextView
@@ -190,10 +191,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                app:cardBackgroundColor="@color/surface"
+                app:cardBackgroundColor="?attr/colorSurface"
                 app:cardCornerRadius="20dp"
                 app:cardElevation="0dp"
-                app:strokeColor="@color/section_edge"
+                app:strokeColor="?attr/colorOutlineVariant"
                 app:strokeWidth="1dp">
 
             <LinearLayout

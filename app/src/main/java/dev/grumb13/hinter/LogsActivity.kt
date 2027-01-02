@@ -11,9 +11,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.RadioButton
 import android.widget.Toast
-import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doOnTextChanged
@@ -34,7 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 private const val RELOAD_DELAY_MS = 250L
 
-class LogsActivity : AppCompatActivity() {
+class LogsActivity : ThemedActivity() {
     val logging by lazy { Logging(applicationContext) }
     val daysLimit by lazy { findViewById<EditText>(R.id.days) }
     val searchField by lazy { findViewById<EditText>(R.id.logSearch) }
@@ -88,8 +86,11 @@ class LogsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         setContentView(R.layout.activity_logs)
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.exportLogs).applyPrimary(colors)
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.clearLogs).applyPrimary(colors)
+        ascending.applyPrimary(colors)
+        descending.applyPrimary(colors)
         keepClearOfSystemBars()
         findViewById<View>(R.id.logsBack).setOnClickListener { finish() }
         setUpList()
@@ -219,7 +220,7 @@ class LogsActivity : AppCompatActivity() {
             .setNegativeButton(R.string.action_cancel, null)
             .setPositiveButton(R.string.logs_clear_older) { _, _ -> clearLogs(days) }
             .setOnDismissListener { if (clearDialog === dialog) clearDialog = null }
-            .show()
+            .showThemed()
         clearDialog = dialog
     }
 

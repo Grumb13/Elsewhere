@@ -84,7 +84,7 @@ class BubbleFrameView(ctx: Context) : View(ctx) {
     }
 
     fun applyPalette(p: Palette) {
-        frameColor = p.frame
+        frameColor = p.of(ColorKey.FRAME)
         stalledColor = p.stalled
         val active = if (stalled) stalledColor else frameColor
         fillPaint.color = active

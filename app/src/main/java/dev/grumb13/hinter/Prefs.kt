@@ -9,6 +9,8 @@ import dev.grumb13.hinter.bubble.AppToggle
 import dev.grumb13.hinter.bubble.DisplayScale
 import dev.grumb13.hinter.bubble.FpsPolicy
 import dev.grumb13.hinter.bubble.IconSize
+import dev.grumb13.hinter.bubble.LookSettings
+import dev.grumb13.hinter.bubble.LookTheme
 import dev.grumb13.hinter.bubble.PanelSize
 import dev.grumb13.hinter.bubble.VideoMode
 
@@ -19,7 +21,7 @@ private const val DENSITY_SCALE_DEFAULT = 0.6f
  * @author legendsayantan
  */
 class Prefs(val context: Context) {
-    private val store: SharedPreferences = context.getSharedPreferences("config", Context.MODE_PRIVATE)
+    internal val store: SharedPreferences = context.getSharedPreferences("config", Context.MODE_PRIVATE)
     private val runtimePrefs: SharedPreferences =
         context.getSharedPreferences("runtime_state", Context.MODE_PRIVATE)
 
@@ -375,26 +377,70 @@ class Prefs(val context: Context) {
         }
 
     /** Lab 9: the overlay's look and feel (bubble/Look.kt). */
-    var look: dev.grumb13.hinter.bubble.LookSettings
+    var look: LookSettings
         // 1.7.0: parsed once (it reads ~40 keys from a copy of the whole file), shared by
         // every Prefs; only this setter writes these keys, and it drops the copy.
         get() {
             watchLook(store)
-            return lookCache ?: dev.grumb13.hinter.bubble.LookSettings.fromMap(store.all).also { lookCache = it }
+            return lookCache ?: loadLook().also { lookCache = it }
         }
         set(value) {
             lookCache = null
+            val all = store.all
+            val migration = OverlayColorProfiles.migrate(all)
+            val profile = OverlayColorProfiles.replaceProfile(value.theme, value.colors)
+            val nonColor = value.toMap().filterKeys { !it.startsWith(OverlayColorProfiles.LEGACY_COLOR_PREFIX) }
             store.edit {
-                dev.grumb13.hinter.bubble.LookSettings.colorPrefKeys.forEach { remove(it) }
-                value.toMap().forEach { (k, v) ->
-                    when (v) {
-                        is String -> putString(k, v)
-                        is Int -> putInt(k, v)
-                        is Boolean -> putBoolean(k, v)
-                    }
-                }
+                migration.removes.forEach { remove(it) }
+                migration.puts.forEach { (k, v) -> putAny(k, v) }
+                LookSettings.colorPrefKeys.forEach { remove(it) }
+                nonColor.forEach { (k, v) -> putAny(k, v) }
+                profile.removes.forEach { remove(it) }
+                profile.puts.forEach { (k, v) -> putAny(k, v) }
             }
         }
+
+    private fun loadLook(): LookSettings {
+        ensureOverlayColorsMigrated()
+        val all = store.all
+        val base = LookSettings.fromMap(all)
+        return base.copy(colors = OverlayColorProfiles.readProfile(all, base.theme))
+    }
+
+    private fun ensureOverlayColorsMigrated() {
+        val edits = OverlayColorProfiles.migrate(store.all)
+        if (!edits.isEmpty) {
+            lookCache = null
+            applyEdits(edits)
+        }
+    }
+
+    private fun applyEdits(edits: PrefEdits) {
+        if (edits.isEmpty) return
+        store.edit {
+            edits.removes.forEach { remove(it) }
+            edits.puts.forEach { (k, v) -> putAny(k, v) }
+        }
+    }
+
+    /**
+     * [theme] with the current look's non-colour settings and [theme]'s stored
+     * colour profile; does not write anything.
+     */
+    fun lookForTheme(theme: LookTheme): LookSettings =
+        OverlayColorProfiles.lookForTheme(look, store.all, theme)
+
+    /**
+     * Clears only the current theme's stored colours and returns the reset look.
+     * When the reset lands on another theme, that theme's stored profile is
+     * loaded so the editor can save the returned value without losing it.
+     */
+    fun resetAppearanceLook(): LookSettings {
+        val result = OverlayColorProfiles.resetAppearanceLook(look, store.all)
+        lookCache = null
+        applyEdits(result.edits)
+        return result.look
+    }
 
     /** Size of the "+" app picker panel, independent from individual apps. */
     var pickerPanelSize: PanelSize
@@ -510,5 +556,15 @@ class Prefs(val context: Context) {
 
         internal fun formatPanelSizes(map: Map<String, PanelSize>): String =
             map.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${it.value.key}" }
+    }
+}
+
+private fun SharedPreferences.Editor.putAny(key: String, value: Any) {
+    when (value) {
+        is String -> putString(key, value)
+        is Int -> putInt(key, value)
+        is Boolean -> putBoolean(key, value)
+        is Long -> putLong(key, value)
+        is Float -> putFloat(key, value)
     }
 }

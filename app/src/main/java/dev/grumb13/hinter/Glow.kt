@@ -57,20 +57,21 @@ data class Glow(val base: Int, val paper: Int, val surface: Int, val edge: Int, 
             setColor(color)
         }
         switch.trackTintList = null
+        val colors = ctx.appColors
         switch.trackDrawable = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_checked), track(base))
-            addState(intArrayOf(), track(ctx.getColor(R.color.switch_idle)))
+            addState(intArrayOf(), track(colors.switchIdle))
         }
-        val idle = ctx.getColor(R.color.switch_idle_thumb)
+        val idle = colors.switchIdleThumb
         switch.thumbTintList = ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(withAlpha(idle, SWITCH_THUMB_DISABLED_ALPHA), ctx.getColor(R.color.on_accent), idle)
+            intArrayOf(withAlpha(idle, SWITCH_THUMB_DISABLED_ALPHA), colors.onPrimary, idle)
         )
     }
 
     fun tint(slider: Slider) {
         slider.trackActiveTintList = ColorStateList.valueOf(base)
-        slider.trackInactiveTintList = ColorStateList.valueOf(slider.context.getColor(R.color.slider_rail))
+        slider.trackInactiveTintList = ColorStateList.valueOf(slider.context.appColors.sliderRail)
         slider.thumbTintList = ColorStateList.valueOf(base)
         slider.haloTintList = ColorStateList.valueOf(withAlpha(base, SLIDER_HALO_ALPHA))
     }
@@ -80,10 +81,10 @@ data class Glow(val base: Int, val paper: Int, val surface: Int, val edge: Int, 
     )
 
     companion object {
-        fun of(ctx: Context) = Glow(
-            ctx.getColor(R.color.accent), ctx.getColor(R.color.background), ctx.getColor(R.color.surface),
-            ctx.getColor(R.color.section_edge), ctx.getColor(R.color.active_fill)
-        )
+        fun of(ctx: Context): Glow {
+            val colors = ctx.appColors
+            return Glow(colors.primary, colors.background, colors.surface, colors.edge, colors.activeFill)
+        }
 
         private fun px(ctx: Context, dp: Float) = dp * ctx.resources.displayMetrics.density
     }

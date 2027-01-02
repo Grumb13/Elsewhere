@@ -95,13 +95,14 @@ class DropTargetView(ctx: Context) : FrameLayout(ctx) {
             iconView.setColorFilter(ContextCompat.getColor(context, R.color.on_scrim))
             label.setText(R.string.bubble_minimize)
         }
-        if (turnOff) iconView.setColorFilter(palette.close)
+        if (turnOff) iconView.setColorFilter(palette.of(ColorKey.CLOSE))
         // Drawn here instead of tinting bg_drop_target: backgroundTintList also tints the
         // white ring away. The label sits on the dark scrim in every theme, so it keeps
         // the high-contrast on_scrim colour.
+        val circleTint = if (turnOff) palette.tile else palette.of(ColorKey.ACCENT)
         circle.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(ColorUtils.setAlphaComponent(if (turnOff) palette.tile else palette.accent, CIRCLE_FILL_ALPHA))
+            setColor(ColorUtils.setAlphaComponent(circleTint, CIRCLE_FILL_ALPHA))
             setStroke(context.dp(2), ContextCompat.getColor(context, R.color.on_scrim))
         }
         label.setTextColor(ContextCompat.getColor(context, R.color.on_scrim))

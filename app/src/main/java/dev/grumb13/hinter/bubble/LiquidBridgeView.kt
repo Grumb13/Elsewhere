@@ -58,7 +58,7 @@ class LiquidBridgeView(ctx: Context) : View(ctx) {
     }
 
     fun applyPalette(p: Palette) {
-        baseColor = p.frame
+        baseColor = p.of(ColorKey.FRAME)
         invalidate()
     }
 

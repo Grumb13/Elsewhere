@@ -81,7 +81,8 @@ abstract class SettingsPageFragment : Fragment() {
 
     /** The stored look. Two pages edit it, so every change starts from [Prefs.look]. */
     protected var look = LookSettings()
-    private lateinit var glow: Glow
+    protected lateinit var glow: Glow
+        private set
     protected var content: LinearLayout? = null
         private set
     private var scrollView: ScrollView? = null
@@ -141,7 +142,7 @@ abstract class SettingsPageFragment : Fragment() {
             ).apply {
                 text = getString(R.string.look_reset)
                 strokeWidth = 0
-                setTextColor(context.getColor(R.color.muted))
+                setTextColor(context.appColors.muted)
                 insetTop = 0
                 insetBottom = 0
                 minHeight = dp(RESET_BUTTON_HEIGHT_DP)
@@ -216,7 +217,7 @@ abstract class SettingsPageFragment : Fragment() {
                 rebuild()
             }
             .setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
-            .show()
+            .showThemed()
         activeDialog = dialog
     }
 
@@ -256,7 +257,7 @@ abstract class SettingsPageFragment : Fragment() {
                 isAllCaps = true
                 letterSpacing = SECTION_TITLE_LETTER_SPACING
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(context.getColor(R.color.muted))
+                setTextColor(context.appColors.muted)
                 setPadding(
                     dp(ROW_PAD_H_DP), dp(SECTION_TITLE_PAD_TOP_DP),
                     dp(ROW_PAD_H_DP), dp(SECTION_TITLE_PAD_BOTTOM_DP)
@@ -343,7 +344,7 @@ abstract class SettingsPageFragment : Fragment() {
             backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
             elevation = 0f
             stateListAnimator = null
-            setTextColor(context.getColor(R.color.muted))
+            setTextColor(context.appColors.muted)
             contentDescription = getString(R.string.look_choose_value, rowText.title, text)
         }
         val show: (Int) -> Unit = { i ->
@@ -427,7 +428,7 @@ abstract class SettingsPageFragment : Fragment() {
                 insetBottom = dp(CHOICE_BUTTON_INSET_DP)
                 strokeWidth = 0
                 backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT) // The group draws the chosen one.
-                setTextColor(glow.marked(themeColor(android.R.attr.textColorSecondary)))
+                setTextColor(glow.marked(requireContext().appColors.muted))
             }
             group.addView(button, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             button.id
@@ -458,7 +459,7 @@ abstract class SettingsPageFragment : Fragment() {
             }
             .setNegativeButton(R.string.action_cancel, null)
             .setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
-            .show()
+            .showThemed()
         activeDialog = dialog
     }
 
@@ -560,7 +561,7 @@ abstract class SettingsPageFragment : Fragment() {
             text = value
             textSize = NOTE_TEXT_SP
             setLineSpacing(dp(NOTE_LINE_SPACING_DP).toFloat(), 1f)
-            setTextColor(themeColor(android.R.attr.textColorSecondary))
+            setTextColor(requireContext().appColors.muted)
             setPadding(dp(ROW_PAD_H_DP), dp(NOTE_PAD_V_DP), dp(ROW_PAD_H_DP), dp(NOTE_PAD_V_DP))
         })
     }
@@ -593,7 +594,7 @@ abstract class SettingsPageFragment : Fragment() {
         val valueView = TextView(requireContext()).apply {
             text = format(initial)
             textSize = SLIDER_VALUE_SP
-            setTextColor(themeColor(android.R.attr.textColorSecondary))
+            setTextColor(requireContext().appColors.muted)
             contentDescription = getString(R.string.look_current_value, rowText.title, text)
         }
         heading.addView(valueView)
@@ -661,12 +662,12 @@ abstract class SettingsPageFragment : Fragment() {
             text = title
             textSize = TEXT_COLUMN_TITLE_SP
             if (compact) typeface = Typeface.DEFAULT_BOLD
-            setTextColor(themeColor(android.R.attr.textColorPrimary))
+            setTextColor(requireContext().appColors.text)
         })
         addView(TextView(requireContext()).apply {
             text = summary
             textSize = TEXT_COLUMN_SUMMARY_SP
-            setTextColor(themeColor(android.R.attr.textColorSecondary))
+            setTextColor(requireContext().appColors.muted)
             setPadding(0, dp(2), 0, 0)
         })
     }
