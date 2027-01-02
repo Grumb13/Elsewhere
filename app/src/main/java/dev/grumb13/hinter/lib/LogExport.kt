@@ -85,19 +85,13 @@ object LogExport {
         }
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values) ?: throw IOException("the media store refused the file")
-        try {
+        return publishPending({ resolver.delete(uri, null, null) }) {
             val out = openOrThrow(resolver, uri)
             out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             if (resolver.update(uri, values, null, null) != 1) throw IOException("Could not publish log file")
-            return uri
-        } catch (expected: Exception) {
-            try {
-                resolver.delete(uri, null, null)
-            } catch (_: Exception) {
-            }
-            throw expected
+            uri
         }
     }
 }

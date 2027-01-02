@@ -34,7 +34,6 @@ import dev.grumb13.hinter.lib.DummyKeepAlive
 import dev.grumb13.hinter.lib.ImageReaderConsumer
 import dev.grumb13.hinter.lib.Logging
 import dev.grumb13.hinter.lib.MediaCore
-import dev.grumb13.hinter.lib.PackageManagerHelper
 import dev.grumb13.hinter.model.AppItem
 import dev.grumb13.hinter.services.ExtendService
 import dev.grumb13.hinter.services.IOrientationListener
@@ -101,14 +100,12 @@ class BubbleController(
     // and its removal for one app still run in the order they were queued.
     private val shellIo = Executors.newSingleThreadExecutor()
 
-    // Loading every app's icon takes a while: it runs on its own thread so it
-    // never delays session work on [io], and the result is kept for the
-    // service's lifetime so the picker opens with the list at once.
-    private val appsIo = Executors.newSingleThreadExecutor()
-    private var appCache: List<AppItem>? = null
+    private val catalog = AppCatalog(
+        ctx, { pickerOpen && !registry.isFull && !isShutDown }, ::showApps, ::log
+    )
 
     // Screenshots are encoded and written here (a full-size PNG takes a moment).
-    private val saveIo = Executors.newSingleThreadExecutor()
+    private val screenshots = PanelScreenshots(ctx.applicationContext, ::log, ::fail, ::toastShort)
 
     // Lab: the main screen's front app is read when the picker opens (dumpsys
     // is far too slow to ask at the tap), so adding that very app can start the
@@ -123,14 +120,17 @@ class BubbleController(
     private val stripeAppColors = HashMap<String, Int?>()
 
     // Caps games hidden in the bubble at 30 fps (main screen setting). Runs on io.
+    private fun policyCommand(cmd: String): String? {
+        val service = ExtendService.svc ?: return null
+        return try {
+            service.executeCommand(cmd) ?: dev.grumb13.hinter.services.LOST_REPLY
+        } catch (_: Exception) {
+            dev.grumb13.hinter.services.LOST_REPLY
+        }
+    }
+
     private val fpsLimiter = HiddenFpsLimiter(
-        shell = { cmd ->
-            try {
-                ExtendService.svc?.executeCommand(cmd)
-            } catch (_: Exception) {
-                null
-            }
-        },
+        shell = ::policyCommand,
         load = { prefs.fpsCapped },
         save = { prefs.fpsCapped = it },
         log = { msg -> main.post { log(msg) } },
@@ -139,13 +139,7 @@ class BubbleController(
 
     // 1.7.0: "Mute hidden apps" (Settings → Panel). Runs on shellIo like the limits.
     private val audioMuter = HiddenAudioMuter(
-        shell = { cmd ->
-            try {
-                ExtendService.svc?.executeCommand(cmd)
-            } catch (_: Exception) {
-                null
-            }
-        },
+        shell = ::policyCommand,
         load = { prefs.mutedApps },
         save = { prefs.mutedApps = it },
         log = { msg -> main.post { log(msg) } }
@@ -304,7 +298,6 @@ class BubbleController(
     // sweep (destroyAllVirtualDisplays) would release it. False until start(), and
     // again from the moment the root process is lost.
     private var engineSettled = false
-    private var appsGeneration = 0
 
     // T26: extracted focused collaborators (display monitoring, anti-sleep, touch injection, full-screen handoff).
     private val displayMonitor: DisplayMonitor = DisplayMonitor(
@@ -316,6 +309,7 @@ class BubbleController(
         shownKey = { shownKey },
         panelSurface = { panelSurface },
         isFpsCapped = { fpsLimiter.isCapped(it) },
+        diagnosticModes = fpsLimiter::diagnosticModes,
         shellOrNull = ::shellOrNull,
         anyAwake = { awakeManager.anyAwake() },
         isAwake = { prefs.isAwake(it) },
@@ -407,7 +401,7 @@ class BubbleController(
         log = TouchLog(
             postMain = { main.post(it) },
             write = ::log,
-            positions = { prefs.logTapPositions }
+            consent = { Prefs.tapConsentToken }
         )
     )
 
@@ -451,8 +445,13 @@ class BubbleController(
     )
 
     val sessionCount: Int get() = registry.size
+    internal fun readiness(overlay: Boolean) = BubbleReadiness(
+        running && engineSettled && core != null && ExtendService.svc != null,
+        overlay, handle.isShowing, expanded.isShowing, registry.isFull
+    )
+
     val canAddFromHome: Boolean
-        get() = running && engineSettled && core != null && ExtendService.svc != null && !registry.isFull
+        get() = readiness(android.provider.Settings.canDrawOverlays(ctx)).canAdd
 
     private val core: MediaCore? get() = MediaCore.mInstance
 
@@ -522,8 +521,9 @@ class BubbleController(
         runShell { fpsLimiter.uncapAll(keep) }
         // 1.7.0: Android keeps an app muted after Hinter stops; give leftovers their sound back.
         runShell { audioMuter.unmuteAll(keep) }
-        if (appCache == null) refreshApps(null)
+        catalog.start()
         showSidebar()
+        onStatusChanged?.invoke()
     }
 
     private fun showSidebar() {
@@ -586,7 +586,7 @@ class BubbleController(
             if (awaitExecutor(ex, ioDeadline) && ex === shellIo) shellIoLate = true
         }
         touchInjector.shutdown()
-        appsIo.shutdownNow()
+        catalog.close()
         probeIo.shutdownNow()
         // Wait briefly for any in-flight wakeIo task to finish before releasing held wake locks.
         displayMonitor.shutdownExecutors(awaitWakeMs = (ioDeadline - SystemClock.uptimeMillis()).coerceAtLeast(0L))
@@ -618,7 +618,7 @@ class BubbleController(
         // A move to full screen still queued on io never runs after shutdownNow.
         fullScreenHandoff.clearMoving()
         displayMonitor.unregisterWatch()
-        saveIo.shutdown()
+        screenshots.close()
         expanded.setPanelPower(0f, false)
     }
 
@@ -820,6 +820,7 @@ class BubbleController(
     }
 
     fun onConfigurationChanged() {
+        catalog.configurationChanged()
         // 1.7.0: folding, or a new resolution / display size (Samsung's screen
         // resolution, Android's display size). The windows below lay out again for the
         // new screen; the apps already in the bubble keep their display until they
@@ -1101,7 +1102,7 @@ class BubbleController(
         expanded.showPicker(full = registry.isFull, panelSize = prefs.pickerPanelSize)
         if (!registry.isFull) {
             probeFront()
-            loadApps()
+            catalog.open()
         }
     }
 
@@ -1132,7 +1133,7 @@ class BubbleController(
             expanded.picker.setCurrentApp(null)
             return
         }
-        val item = appCache?.firstOrNull { it.packageName == pkg }
+        val item = catalog.find(pkg)
         expanded.picker.setCurrentApp(item)
     }
 
@@ -1711,6 +1712,8 @@ class BubbleController(
     }
 
     /** Frame pacing of the panel for one showing of [key] (logged when it closes). */
+    override fun onPanelFallback() = log("Hybrid picture unavailable; switched to TextureView")
+
     override fun onPanelStats(key: String, summary: String) =
         displayMonitor.onPanelStats(key, summary)
 
@@ -2390,55 +2393,11 @@ class BubbleController(
         }
     }
 
-    /**
-     * Fills the picker: from the cached list at once when there is one, then
-     * re-reads the installed apps in the background and updates the picker only
-     * if apps were installed or removed meanwhile.
-     */
-    private fun loadApps() {
-        val gen = ++appsGeneration
-        val cached = appCache
-        if (cached != null) showApps(gen, cached)
-        refreshApps { fresh ->
-            if (cached == null || fresh.map { it.packageName } != cached.map { it.packageName }) showApps(gen, fresh)
-        }
-    }
-
-    private fun showApps(gen: Int, apps: List<AppItem>) {
-        if (gen != appsGeneration || !pickerOpen) return
+    private fun showApps(apps: List<IndexedApp>) {
+        if (!pickerOpen || isShutDown || registry.isFull) return
         val inBubble = registry.ordered().map { it.pkg }.toSet()
-        expanded.picker.setApps(apps.filter { it.packageName !in inBubble })
+        expanded.picker.setApps(apps.filter { it.item.packageName !in inBubble })
         updatePickerCurrentApp()
-    }
-
-    /** Reads the launchable apps (with icons) on [appsIo] into [appCache]; [then] runs on the main thread. */
-    private fun refreshApps(then: ((List<AppItem>) -> Unit)?) {
-        val pm = ctx.packageManager
-        val own = ctx.packageName
-        try {
-            appsIo.execute {
-                val t0 = SystemClock.elapsedRealtime()
-                val apps = try {
-                    PackageManagerHelper.getLaunchableApps(pm)
-                        .filter { it.packageName != own }
-                        .distinctBy { it.packageName }
-                        .sortedBy { it.appName.lowercase() }
-                } catch (expected: Exception) {
-                    main.post { log("loading apps failed: ${expected.javaClass.simpleName}: ${expected.message}") }
-                    null
-                }
-                val ms = SystemClock.elapsedRealtime() - t0
-                main.post {
-                    if (apps != null) {
-                        if (appCache == null) log("app list loaded: ${apps.size} apps in $ms ms")
-                        appCache = apps
-                    }
-                    then?.invoke(apps ?: appCache ?: emptyList())
-                }
-            }
-        } catch (_: Exception) {
-            // Executor already shut down (service stopping).
-        }
     }
 
     // ---- collapsed bubble callbacks -----------------------------------------
@@ -3636,38 +3595,11 @@ class BubbleController(
     override fun onScreenshotTap() {
         val key = shownKey ?: return
         val s = registry.get(key) ?: return
-        expanded.panel.captureLater(saveIo) { saveScreenshot(key, s.label, it) }
-    }
-
-    private fun saveScreenshot(key: String, label: String, bmp: Bitmap?) {
-        if (bmp == null) {
-            if (!isShutDown) toast(ctx.getString(R.string.bubble_screenshot_not_ready))
-            return
-        }
-        if (shownKey == key) expanded.flashContent()
-        val size = "${bmp.width}x${bmp.height}"
-        try {
-            saveIo.execute {
-                val err = try {
-                    ScreenshotSaver.save(ctx.applicationContext, bmp, label)
-                    null
-                } catch (expected: Exception) {
-                    "${expected.javaClass.simpleName}: ${expected.message}"
-                } finally {
-                    bmp.recycle()
-                }
-                main.post {
-                    if (err == null) {
-                        // v1.4.8: no toast - it covered the bottom of the screen;
-                        // the white flash over the panel already confirms it.
-                        log("screenshot of $key saved ($size)")
-                    } else {
-                        fail("The screenshot could not be saved: $err")
-                    }
-                }
+        val window = expanded
+        screenshots.take(window.panel, s.label) {
+            if (!isShutDown && expanded === window && shownKey == key && registry.get(key) === s) {
+                window.flashContent()
             }
-        } catch (_: Exception) {
-            bmp.recycle()
         }
     }
 
@@ -3678,6 +3610,7 @@ class BubbleController(
     private fun updateCount() {
         refreshRings()
         host.onSessionCountChanged(registry.size)
+        onStatusChanged?.invoke()
         awakeManager.syncAwake("the bubble's apps changed")
         scheduleRingTick()
     }

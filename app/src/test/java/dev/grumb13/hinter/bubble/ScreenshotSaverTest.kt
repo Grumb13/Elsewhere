@@ -1,11 +1,20 @@
 package dev.grumb13.hinter.bubble
 
+import dev.grumb13.hinter.lib.publishPending
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Date
 import java.util.TimeZone
 
 class ScreenshotSaverTest {
+    @Test fun allocationFailureRemovesPendingEntry() {
+        var removed = false
+        val error = OutOfMemoryError()
+        val result = runCatching { publishPending({ removed = true }) { throw error } }
+        assertEquals(error, result.exceptionOrNull())
+        assertEquals(true, removed)
+    }
+
     private val utc = TimeZone.getTimeZone("UTC")
 
     @Test

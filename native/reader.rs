@@ -1,4 +1,4 @@
-//! Debug-only JNI bridge for Android API 29+, 64-bit ABIs. No JVM calls on frame delivery.
+//! JNI bridge for Android API 29+, 64-bit ABIs. No JVM calls on frame delivery.
 mod frames;
 mod kernels;
 mod panel;

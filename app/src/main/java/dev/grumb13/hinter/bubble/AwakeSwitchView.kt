@@ -31,8 +31,6 @@ private const val PILL_CORNER_DP = 14f
 private const val DEFAULT_ON_FILL = 0x385FD38D
 private const val OFF_LABEL_ALPHA = 0xD8
 private const val DEFAULT_RIPPLE_COLOR = 0x33FFFFFF
-private const val CONTRAST_EPSILON = 0.05f
-private const val MIN_CONTRAST_RATIO = 3.0f
 private const val ON_FILL_ALPHA = 0x36
 private const val ON_STROKE_ALPHA = 0xCC
 private const val ICON_CENTER_Y_FRACTION = 0.38f
@@ -43,7 +41,7 @@ private const val LABEL_Y_FRACTION = 0.765f
 /**
  * Concept B "Awake" action column in the Labeled Action Dock:
  * Renders the crescent moon inside a 44x28 dp capsule that illuminates smoothly
- * with an accent-tinted glow fill and border when enabled, above a matching "Awake" label.
+ * with a green glow fill and border when enabled, above a matching "Awake" label.
  */
 @SuppressLint("ViewConstructor")
 class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
@@ -82,19 +80,9 @@ class AwakeSwitchView(ctx: Context, onToggle: () -> Unit) : View(ctx) {
         applyPalette(p)
     }
 
-    /** Applies the palette: on = glowing accent capsule + accent moon/label; off = crisp icon + label. */
+    /** Applies the palette: on = glowing green capsule + green moon/label; off = crisp icon + label. */
     fun applyPalette(p: Palette) {
-        fun contrast(fg: Int, bg: Int): Float {
-            val l1 = luminance(fg)
-            val l2 = luminance(bg)
-            return (maxOf(l1, l2) + CONTRAST_EPSILON) / (minOf(l1, l2) + CONTRAST_EPSILON)
-        }
-        val candidate = if (p.accent == p.text) p.live else p.accent
-        val activeColor = when {
-            contrast(candidate, p.dock) >= MIN_CONTRAST_RATIO -> candidate
-            contrast(p.live, p.dock) >= MIN_CONTRAST_RATIO -> p.live
-            else -> contrastInk(p.dock)
-        }
+        val activeColor = awakeOnColor(p)
         onFill = withAlpha(activeColor, ON_FILL_ALPHA)
         onStroke = withAlpha(activeColor, ON_STROKE_ALPHA)
         onIcon = activeColor

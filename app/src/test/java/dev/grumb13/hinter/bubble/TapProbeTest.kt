@@ -5,6 +5,28 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class TapProbeTest {
+    @Test fun newConsentDoesNotAuthoriseAnOldGesture() {
+        val token = Any()
+        val lines = mutableListOf<String>()
+        val logger = TouchLog({ it.run() }, { lines.add(it) }, { token })
+        for (start in listOf(Any(), token)) {
+            logger.finish(TouchInjector.TapProbe(1, 2, 10, 20, "1080x2400", start), "UP", "ok")
+        }
+        assertFalse(lines.first().contains(" at ("))
+        assertEquals(true, lines.last().contains(" at ("))
+    }
+
+    @Test fun queuedCancelHonoursWithdrawal() {
+        var token: Any? = Any()
+        var pending: Runnable? = null
+        val lines = mutableListOf<String>()
+        val logger = TouchLog({ pending = it }, { lines.add(it) }, { token })
+        logger.finish(TouchInjector.TapProbe(1, 2, 10, 20, "1080x2400", token), "CANCEL", "ok")
+        token = null
+        pending!!.run()
+        assertFalse(lines.single().contains(" at ("))
+    }
+
     @Test
     fun line_withoutOptIn_hasNoPosition() {
         val probe = TouchInjector.TapProbe(3, 7, null, null, "1080x2400")

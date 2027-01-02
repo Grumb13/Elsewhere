@@ -716,6 +716,9 @@ fun accentFor(c: Int, fills: List<Int>): Int {
     return out
 }
 
+/** The Awake button while it is on: the theme's green "running" colour, kept readable on the bottom bar. */
+fun awakeOnColor(p: Palette): Int = readable(p.live, listOf(p.dock), CONTRAST_UI_MIN)
+
 /** WCAG contrast between two opaque colours, 1..21. */
 fun contrast(a: Int, b: Int): Float {
     val la = luminance(a)

@@ -26,6 +26,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.withStyledAttributes
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -102,7 +103,6 @@ private const val HEADER_LETTER_SPACING = 0.08f
 private const val HEADER_PADDING_START_DP = 4
 private const val HEADER_PADDING_TOP_DP = 14
 private const val HEADER_PADDING_BOTTOM_DP = 6
-private const val PACKAGE_HASH_MASK = 0xFFFFFFFFL
 private const val APP_NAME_TEXT_SP = 11f
 private const val APP_CELL_PADDING_H_DP = 4
 private const val APP_CELL_PADDING_V_DP = 8
@@ -389,12 +389,6 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         clipToPadding = false
         setPadding(0, 0, 0, baseListBottomPad)
     }
-
-    private class IndexedApp(
-        val item: AppItem,
-        val nameLower: String,
-        val pkgLower: String
-    )
 
     private var all: List<AppItem> = emptyList()
     private var allIndexed: List<IndexedApp> = emptyList()
@@ -717,11 +711,19 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         pickerSize = size
     }
 
+    private fun ImageView.bindIcon(item: AppItem) {
+        val source = item.image
+        val size = layoutParams.width.coerceAtLeast(1)
+        val fresh = source.constantState?.newDrawable(resources)?.mutate()
+            ?: source.toBitmap(size, size).toDrawable(resources)
+        setImageDrawable(fresh)
+    }
+
     /** Shows a 1-tap "On screen now" quick-add banner for the main screen's current app. */
     fun setCurrentApp(item: AppItem?) {
         currentApp = item
         if (item != null) {
-            currentIcon.setImageDrawable(item.image)
+            currentIcon.bindIcon(item)
             currentTitle.text = item.appName
             currentCard.contentDescription = context.getString(R.string.picker_on_screen_now_desc, item.appName)
         }
@@ -763,13 +765,11 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
         showMessage(context.getString(R.string.picker_full), loading = false)
     }
 
-    /** [all] = every app that can be added (already sorted, without the bubble's own apps). */
-    fun setApps(all: List<AppItem>) {
-        this.all = all
-        this.allIndexed = all.map {
-            IndexedApp(it, it.appName.lowercase(), it.packageName.lowercase())
-        }
-        this.allByPkg = all.associateBy { it.packageName }
+    /** Already indexed off main and filtered against the current sessions. */
+    internal fun setApps(index: List<IndexedApp>) {
+        allIndexed = index
+        all = index.map { it.item }
+        allByPkg = all.associateBy { it.packageName }
         rebuild()
     }
 
@@ -832,7 +832,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
             rows.isEmpty() && q.isNotEmpty() -> showMessage(
                 context.getString(R.string.picker_empty_result), loading = false
             )
-            rows.isEmpty() && all.isEmpty() -> showMessage(context.getString(R.string.picker_loading), loading = true)
+            rows.isEmpty() && all.isEmpty() -> showMessage(context.getString(R.string.picker_empty_result), loading = false)
             else -> showMessage(null, loading = false)
         }
     }
@@ -876,15 +876,6 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
     private inner class PickerAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         var rows: List<Row> = emptyList()
 
-        init {
-            setHasStableIds(true)
-        }
-
-        override fun getItemId(position: Int): Long = when (val row = rows[position]) {
-            is Row.Header -> -1L - row.text.hashCode().toLong()
-            is Row.App -> row.item.packageName.hashCode().toLong() and PACKAGE_HASH_MASK
-        }
-
         override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
         override fun getItemCount() = rows.size
 
@@ -915,13 +906,6 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
 
     private inner class FavoritesAdapter : RecyclerView.Adapter<AppHolder>() {
         var items: List<AppItem> = emptyList()
-
-        init {
-            setHasStableIds(true)
-        }
-
-        override fun getItemId(position: Int): Long =
-            items[position].packageName.hashCode().toLong() and PACKAGE_HASH_MASK
 
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -1010,7 +994,7 @@ class AppPickerView(ctx: Context) : LinearLayout(ctx) {
                     }
                 }
             }
-            icon.setImageDrawable(item.image)
+            icon.bindIcon(item)
             name.text = item.appName
             name.textSize = when (pickerIconSize) {
                 IconSize.S -> APP_NAME_S_SP

@@ -6,6 +6,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HiddenAudioMuterTest {
+    @Test fun packageNamesDoNotSignalFailure() {
+        assertEquals("allow", HiddenAudioMuter.currentMode("com.permission.failedhero: PLAY_AUDIO: allow"))
+    }
+
+    @Test fun failedJournalPreventsMutation() {
+        val commands = mutableListOf<String>()
+        val policy = HiddenAudioMuter(
+            shell = { commands.add(it); "PLAY_AUDIO: allow" },
+            load = { emptyMap() }, save = { throw java.io.IOException() }, log = {}
+        )
+        policy.mute("com.game")
+        assertEquals(1, commands.size)
+        assertFalse(policy.isMuted("com.game"))
+    }
+
+    @Test fun lostMuteReplyCanBeUndoneAfterRestart() {
+        val sh = FakeShell().apply { modes["com.game"] = "allow" }
+        val store = HashMap<String, String>()
+        HiddenAudioMuter({ cmd ->
+            val result = sh.run(cmd)
+            if (cmd.endsWith(" ignore")) "Error: command reply lost" else result
+        }, { store }, { store.clear(); store.putAll(it) }, {}).mute("com.game")
+        assertEquals("allow", store["com.game"])
+        muter(sh, store).unmuteAll()
+        assertEquals("allow", sh.modes["com.game"])
+        assertTrue(store.isEmpty())
+    }
+
 
     /** A fake `cmd appops`: PLAY_AUDIO per package, records every command. */
     private class FakeShell(var connected: Boolean = true, var setFails: Boolean = false) {

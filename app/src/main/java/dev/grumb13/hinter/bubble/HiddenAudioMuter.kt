@@ -41,12 +41,15 @@ class HiddenAudioMuter(
         }
     }
 
-    fun isMuted(pkg: String): Boolean = state().containsKey(pkg)
+    private val journal = RestoreJournal(save, log)
+    private val uncertain = ConcurrentHashMap.newKeySet<String>()
+
+    fun isMuted(pkg: String): Boolean = state().containsKey(pkg) && !uncertain.contains(pkg)
 
     /** Silences [pkg]; does nothing when this app already did, or someone else did. */
     fun mute(pkg: String) = synchronized(opLock) {
         val current = state()
-        if (current.containsKey(pkg)) return
+        if (isMuted(pkg)) return
         val got = shell("$CMD get $pkg $OP")
         val mode = currentMode(got)
         when {
@@ -59,20 +62,22 @@ class HiddenAudioMuter(
                 return
             }
             mode == MUTED -> {
+                if (uncertain.remove(pkg)) return
                 log("sound for $pkg was already muted outside Hinter - left as it is")
                 return
             }
         }
-        current[pkg] = mode!!
-        save(HashMap(current))
+        if (!journal.record(current, pkg, mode!!)) return
+        uncertain.remove(pkg)
         val r = shell("$CMD set $pkg $OP $MUTED")
         if (isFailed(r)) {
             if (dev.grumb13.hinter.services.commandUncertain(r)) {
+                uncertain.add(pkg)
                 log("sound change for $pkg uncertain; keeping restore entry")
                 return
             }
-            current.remove(pkg)
-            save(HashMap(current))
+            if (!journal.record(current, pkg, null)) return
+            uncertain.remove(pkg)
             log("sound for $pkg not muted (rolled back): ${if (r == null) "no connection to Shizuku" else oneLine(r)}")
             return
         }
@@ -91,8 +96,8 @@ class HiddenAudioMuter(
             return
         }
         if (now != MUTED || prev !in KNOWN || prev == MUTED) {
-            current.remove(pkg)
-            save(HashMap(current))
+            if (!journal.record(current, pkg, null)) return
+            uncertain.remove(pkg)
             log("sound for $pkg left unchanged ($now)")
             return
         }
@@ -103,8 +108,8 @@ class HiddenAudioMuter(
             log("sound for $pkg not given back: ${if (r == null) "no connection to Shizuku" else oneLine(r)}")
             return
         }
-        current.remove(pkg)
-        save(HashMap(current))
+        if (!journal.record(current, pkg, null)) return
+        uncertain.remove(pkg)
         log("sound for $pkg back ($mode)")
     }
 
@@ -141,9 +146,7 @@ class HiddenAudioMuter(
         fun isFailed(output: String?): Boolean {
             if (output == null) return true
             val t = output.trim()
-            return t.startsWith("Error", ignoreCase = true) || t.contains("Exception", ignoreCase = true) ||
-                t.contains("permission", true) || t.contains("failed", true) ||
-                t.contains("Unknown", ignoreCase = true)
+            return t.startsWith("Error", ignoreCase = true) || reportsAudioError(t)
         }
 
         private fun oneLine(s: String?): String = s.orEmpty().trim().replace('\n', ' ').take(ANSWER_CHARS)

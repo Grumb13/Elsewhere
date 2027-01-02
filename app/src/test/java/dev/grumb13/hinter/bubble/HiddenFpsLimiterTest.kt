@@ -7,6 +7,109 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HiddenFpsLimiterTest {
+    @Test fun diagnosticsCannotInterruptReadBeforeCap() {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val read = java.util.concurrent.CountDownLatch(1)
+        val observed = java.util.concurrent.CountDownLatch(1)
+        val crossed = java.util.concurrent.atomic.AtomicBoolean()
+        val limiter = HiddenFpsLimiter(shell = { command ->
+            if (command.endsWith("probe")) observed.countDown()
+            if (command.endsWith("game") && "list-modes" in command) {
+                read.countDown()
+                check(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                crossed.set(observed.await(200, java.util.concurrent.TimeUnit.MILLISECONDS))
+            }
+            "current mode: battery"
+        }, load = { emptyMap() }, save = {}, log = {})
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val cap = worker.submit { limiter.cap("game") }
+            assertTrue(read.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            started.countDown()
+            limiter.diagnosticModes("probe")
+            cap.get()
+            assertFalse(crossed.get())
+        } finally {
+            worker.shutdownNow()
+        }
+    }
+
+    @Test fun packageNamesDoNotSignalFailure() {
+        for (pkg in listOf("com.studio.failedhero", "org.exception.game", "org.failed.app")) {
+            assertEquals("standard", HiddenFpsLimiter.currentMode("package: $pkg, current mode: standard"))
+        }
+        assertTrue(HiddenFpsLimiter.isSetFailed("java.lang.SecurityException: denied"))
+        assertTrue(HiddenFpsLimiter.isSetFailed("operation failed"))
+    }
+
+    @Test fun unknownVendorModeIsNotReplacedByStandard() {
+        val sh = FakeShell().apply { modes["com.game"] = "vendor" }
+        val policy = limiter(sh, HashMap())
+        policy.cap("com.game")
+        policy.uncapAll()
+        assertEquals(1, sh.commands.size)
+    }
+
+    @Test fun changingLimitTracksTheLatestUserMode() {
+        val sh = FakeShell().apply { modes["com.game"] = "battery" }
+        val policy = limiter(sh, HashMap())
+        policy.cap("com.game", 30)
+        sh.modes["com.game"] = "performance"
+        policy.cap("com.game", 15)
+        policy.uncapAll()
+        assertEquals("performance", sh.modes["com.game"])
+    }
+
+    @Test fun legacyPendingResetCannotProveOwnership() {
+        val sh = FakeShell().apply { modes["com.game"] = "custom" }
+        val store = hashMapOf("com.game" to "reset-only")
+        limiter(sh, store).uncapAll()
+        assertFalse(sh.commands.any { " reset " in it || " mode " in it })
+        assertEquals("reset-only", store["com.game"])
+    }
+
+    @Test fun lostSetAfterAndroidAppliedItRecoversOnce() {
+        val sh = FakeShell(setResponse = "Error: command reply lost").apply { modes["com.game"] = "battery" }
+        val store = HashMap<String, String>()
+        limiter(sh, store).cap("com.game")
+        sh.modes["com.game"] = "custom"
+        limiter(sh, store).uncapAll()
+        assertEquals("battery", sh.modes["com.game"])
+        assertTrue(store.isEmpty())
+        sh.commands.clear()
+        limiter(sh, store).uncapAll()
+        assertTrue(sh.commands.isEmpty())
+    }
+
+    @Test fun failedJournalPreventsMutation() {
+        val commands = mutableListOf<String>()
+        val policy = HiddenFpsLimiter(
+            shell = { commands.add(it); "current mode: standard" },
+            load = { emptyMap() }, save = { throw java.io.IOException() }, log = {}
+        )
+        policy.cap("com.game")
+        assertEquals(1, commands.size)
+        assertFalse(policy.needsRestore("com.game"))
+    }
+
+    @Test fun lostReplyPreservesRecoveryWithoutClaimingSuccess() {
+        val shell = FakeShell(setResponse = "Error: command reply lost").apply { modes["com.game"] = "battery" }
+        val store = HashMap<String, String>()
+        val limiter = limiter(shell, store)
+        limiter.cap("com.game")
+        assertFalse(limiter.isCapped("com.game"))
+        assertEquals("battery", store["com.game"])
+    }
+
+    @Test fun externalChoiceImmediatelyBeforeCloseWins() {
+        val shell = FakeShell().apply { modes["com.game"] = "battery" }
+        val limiter = limiter(shell, HashMap())
+        limiter.cap("com.game")
+        shell.modes["com.game"] = "performance"
+        limiter.uncap("com.game")
+        assertFalse(shell.commands.any { it.contains(" mode battery ") })
+    }
+
     @Test fun timeoutKeepsOriginalModeUntilVerifiedCleanup() {
         val shell = FakeShell(setResponse = "Error: command timed out").apply { modes["com.game"] = "standard" }
         val store = HashMap<String, String>()
@@ -36,7 +139,14 @@ class HiddenFpsLimiterTest {
         fun run(cmd: String): String? {
             if (!connected) return null
             commands += cmd
-            return if (cmd.startsWith("/system/bin/dumpsys")) sfDump else game(cmd)
+            if (cmd.startsWith("/system/bin/dumpsys")) return sfDump
+            val answer = game(cmd)
+            if (!HiddenFpsLimiter.isSetFailed(answer)) {
+                val pkg = cmd.substringAfterLast(' ')
+                if (" set --fps " in cmd) modes[pkg] = "custom"
+                if (" game mode " in cmd) modes[pkg] = cmd.split(' ')[3]
+            }
+            return answer
         }
 
         private fun game(cmd: String): String? {
@@ -83,7 +193,7 @@ class HiddenFpsLimiterTest {
         l.uncap("com.game")
         assertFalse(l.isCapped("com.game"))
         assertNull(l.limitOf("com.game"))
-        assertEquals(HiddenFpsLimiter.RESET_PENDING, store["com.game"])
+        assertEquals("reset-only:battery", store["com.game"])
         l.cap("com.game", 15)
         assertEquals(2, sh.commands.count { "set --fps 15" in it })
         sh.resetResponse = null
@@ -100,14 +210,14 @@ class HiddenFpsLimiterTest {
         l.uncap("com.game")
         assertFalse(l.isCapped("com.game"))
         assertTrue(l.needsRestore("com.game"))
-        assertEquals(HiddenFpsLimiter.RESET_PENDING, store["com.game"])
+        assertEquals("reset-only:battery", store["com.game"])
 
         sh.resetResponse = null
         sh.modes["com.game"] = "performance" // user chose another mode afterwards
         sh.commands.clear()
         l.uncap("com.game")
 
-        assertEquals(listOf("/system/bin/cmd game reset com.game"), sh.commands)
+        assertEquals(listOf("/system/bin/cmd game list-modes com.game"), sh.commands)
         assertTrue(store.isEmpty())
     }
 
@@ -117,7 +227,7 @@ class HiddenFpsLimiterTest {
         val store = HashMap<String, String>()
         limiter(sh, store).cap("com.game", 15)
         limiter(sh, store).uncap("com.game")
-        assertEquals(HiddenFpsLimiter.RESET_PENDING, store["com.game"])
+        assertEquals("reset-only:battery", store["com.game"])
 
         // App restarts; meanwhile the user chose performance.
         sh.resetResponse = null
@@ -128,7 +238,7 @@ class HiddenFpsLimiterTest {
         assertTrue(restarted.needsRestore("com.game"))
         restarted.uncapAll()
 
-        assertEquals(listOf("/system/bin/cmd game reset com.game"), sh.commands)
+        assertEquals(listOf("/system/bin/cmd game list-modes com.game"), sh.commands)
         assertTrue(store.isEmpty())
     }
 
@@ -148,7 +258,7 @@ class HiddenFpsLimiterTest {
         )
         l.cap("com.game", 15)
         l.uncap("com.game")
-        assertEquals(HiddenFpsLimiter.RESET_PENDING, seenBeforeReset)
+        assertEquals("reset-only:battery", seenBeforeReset)
         assertTrue(store.isEmpty())
     }
 
@@ -159,7 +269,7 @@ class HiddenFpsLimiterTest {
         val l = limiter(sh, store)
         l.cap("com.game", 15)
         l.uncap("com.game")
-        assertEquals(HiddenFpsLimiter.RESET_PENDING, store["com.game"])
+        assertEquals("reset-only:battery", store["com.game"])
 
         sh.resetResponse = null
         sh.modes["com.game"] = "performance" // user's later choice
@@ -171,7 +281,8 @@ class HiddenFpsLimiterTest {
         sh.commands.clear()
         l.uncap("com.game")
         assertEquals(
-            listOf("/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"),
+            listOf("/system/bin/cmd game list-modes com.game",
+                "/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"),
             sh.commands
         )
         assertTrue(store.isEmpty())
@@ -199,7 +310,7 @@ class HiddenFpsLimiterTest {
             listOf("/system/bin/cmd game set --fps 30 com.game", "/system/bin/cmd game set --fps 15 com.game"),
             sh.commands.filter { it.contains(" set ") }
         )
-        assertEquals(1, sh.commands.count { it.contains("list-modes") })
+        assertEquals(2, sh.commands.count { it.contains("list-modes") })
         assertEquals(mapOf("com.game" to "standard"), store)
         assertEquals(15, l.limitOf("com.game"))
         assertTrue(logs.any { it.contains("30 -> 15 (screen off)") })
@@ -253,11 +364,12 @@ class HiddenFpsLimiterTest {
 
     @Test
     fun uncap_restoresPreviousMode_andForgetsIt() {
-        val sh = FakeShell()
+        val sh = FakeShell().apply { modes["com.game"] = "custom" }
         val store = hashMapOf("com.game" to "performance")
         limiter(sh, store).uncap("com.game")
         assertEquals(
-            listOf("/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"),
+            listOf("/system/bin/cmd game list-modes com.game",
+                "/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"),
             sh.commands
         )
         assertTrue(store.isEmpty())
@@ -280,20 +392,20 @@ class HiddenFpsLimiterTest {
 
     @Test
     fun uncap_errorResponse_keepsEntryForRetry() {
-        val shModeErr = FakeShell(modeResponse = "Error: binder timeout")
+        val shModeErr = FakeShell(modeResponse = "Error: binder timeout").apply { modes["com.game"] = "custom" }
         val store1 = hashMapOf("com.game" to "standard")
         limiter(shModeErr, store1).uncap("com.game")
         assertEquals(mapOf("com.game" to "standard"), store1)
 
-        val shResetErr = FakeShell(resetResponse = "Failed to reset game mode")
+        val shResetErr = FakeShell(resetResponse = "Failed to reset game mode").apply { modes["com.game"] = "custom" }
         val store2 = hashMapOf("com.game" to "performance")
         limiter(shResetErr, store2).uncap("com.game")
-        assertEquals(mapOf("com.game" to HiddenFpsLimiter.RESET_PENDING), store2)
+        assertEquals(mapOf("com.game" to "reset-only:performance"), store2)
     }
 
     @Test
     fun uncapAll_keepsTheOnesAskedFor() {
-        val sh = FakeShell()
+        val sh = FakeShell().apply { modes["a.game"] = "custom" }
         val store = hashMapOf("a.game" to "standard", "b.game" to "battery")
         limiter(sh, store).uncapAll(keep = setOf("b.game"))
         assertEquals(mapOf("b.game" to "battery"), store)
@@ -445,7 +557,8 @@ class HiddenFpsLimiterTest {
         sh.commands.clear()
         l.uncap("com.game")
         assertEquals(
-            listOf("/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"), sh.commands
+            listOf("/system/bin/cmd game list-modes com.game",
+                "/system/bin/cmd game mode performance com.game", "/system/bin/cmd game reset com.game"), sh.commands
         )
         assertTrue(store.isEmpty())
     }
@@ -643,7 +756,7 @@ class HiddenFpsLimiterTest {
 
     @Test
     fun uncap_modeNotSupportedAnyMore_fallsBackToStandard() {
-        val sh = FakeShell().apply { notSupported = setOf("performance") }
+        val sh = FakeShell().apply { modes["com.game"] = "custom"; notSupported = setOf("performance") }
         val store = hashMapOf("com.game" to "performance")
         limiter(sh, store).uncap("com.game")
         assertTrue(sh.commands.contains("/system/bin/cmd game mode standard com.game"))

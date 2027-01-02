@@ -50,7 +50,7 @@ private const val WHOLE_PIXEL_TOLERANCE = 0.01f
  * Lab: an app's picture that goes straight to a layer under the window while the panel
  * rests ([direct]), and is drawn by this view, like a TextureView, whenever anything about
  * it fades, turns, scales or moves. One reader feeds both, so a change never re-points the
- * virtual display. Off unless LabConfig says otherwise; TextureView stays the default.
+ * virtual display. TextureView is the fallback when the native path is unavailable.
  */
 @SuppressLint("ViewConstructor")
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)

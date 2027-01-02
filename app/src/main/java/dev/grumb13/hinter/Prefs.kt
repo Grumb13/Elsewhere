@@ -215,9 +215,9 @@ class Prefs(val context: Context) {
         store.edit { putString("appLandscape", formatIntMap(map)) }
     }
 
-    /** 1.6.5 Settings → Troubleshooting → Measure hitches in the panel ([PanelHitchWatch]). On by default. */
+    /** 1.6.5 Settings → Troubleshooting → Measure hitches in the panel ([PanelHitchWatch]). Opt-in. */
     var measureHitches: Boolean
-        get() = store.getBoolean("measureHitches", true)
+        get() = store.getBoolean("measureHitches", false)
         set(value) {
             store.edit { putBoolean("measureHitches", value) }
         }
@@ -245,11 +245,19 @@ class Prefs(val context: Context) {
      * keyboard inside the bubble give away what was typed. Never persist consent:
      * a crash or force-stop can skip the normal bubble shutdown.
      */
+    @set:androidx.annotation.MainThread
     var logTapPositions: Boolean
         get() = tapLoggingEnabled.value == true
         set(value) {
+            if (!value) tapConsentToken = null
+            else if (tapConsentToken == null) tapConsentToken = Any()
             tapLoggingEnabled.value = value
         }
+
+    internal fun turnBubbleOff() {
+        logTapPositions = false
+        bubbleEnabled = false
+    }
 
     val tapLogging: LiveData<Boolean> get() = tapLoggingEnabled
 
@@ -279,8 +287,15 @@ class Prefs(val context: Context) {
     }
 
     private fun writeRuntimeMap(key: String, value: Map<String, String>) {
-        runtimePrefs.edit(commit = true) {
-            putString(key, value.entries.joinToString("\n") { "${it.key}=${it.value}" })
+        val before = runtimePrefs.getString(key, null)
+        val encoded = value.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        // KTX edit(commit = true) discards the result needed before changing Android settings.
+        val journal = runtimePrefs.edit()
+        journal.putString(key, encoded)
+        if (!journal.commit()) {
+            // commit() updates the in-memory copy even on disk failure.
+            runtimePrefs.edit(commit = true) { putString(key, before) }
+            throw java.io.IOException("Restore journal write failed")
         }
         if (store.contains(key)) {
             store.edit { remove(key) }
@@ -432,6 +447,9 @@ class Prefs(val context: Context) {
         }
 
     companion object {
+        @Volatile
+        internal var tapConsentToken: Any? = null
+            private set
         private val tapLoggingEnabled = MutableLiveData(false)
 
         @Volatile

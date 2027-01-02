@@ -6,6 +6,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClientCleanupTrackerTest {
+    @Test fun failedCapCannotLendItsObservationToAnotherWrite() {
+        val t = ClientCleanupTracker()
+        val game = "/system/bin/cmd game"
+        t.run("$game list-modes $pkg", "current mode: battery")
+        t.run("$game set --fps 30 $pkg", "Error: refused")
+        t.run("$game set --fps 60 $pkg", "")
+        assertTrue(t.cleanupCommands().isEmpty())
+    }
+
+    @Test fun laterModeBlocksPendingWatchdogReset() {
+        val t = ClientCleanupTracker()
+        val game = "/system/bin/cmd game"
+        t.run("$game list-modes $pkg", "current mode: battery")
+        t.run("$game set --fps 30 $pkg", "")
+        t.run("$game mode battery $pkg", "")
+        val writes = mutableListOf<String>()
+        t.cleanup(2) { c -> if (" list-modes " in c) "current mode: performance" else { writes.add(c); "" } }
+        assertTrue(writes.toString(), writes.isEmpty())
+    }
+
+    @Test fun newerExternalChoicesAreNotOverwrittenOnDeath() {
+        val tracker = ClientCleanupTracker()
+        val game = "/system/bin/cmd game"
+        val audio = "/system/bin/cmd appops"
+        tracker.run("$game list-modes $pkg", "current mode: battery")
+        tracker.run("$game set --fps 30 $pkg", "")
+        tracker.run("$audio get $pkg PLAY_AUDIO", "PLAY_AUDIO: allow")
+        tracker.run("$audio set $pkg PLAY_AUDIO ignore", "")
+        val writes = mutableListOf<String>()
+        tracker.cleanup(2) { c -> when {
+            " list-modes " in c -> "current mode: performance"
+            " get " in c -> "PLAY_AUDIO: foreground"
+            else -> { writes.add(c); "" }
+        } }
+        assertTrue(writes.toString(), writes.isEmpty())
+    }
+
     @Test
     fun aPreviousDeathCannotConsumeTheNewClientsGracePeriod() {
         val gate = ClientCleanupGate()
@@ -83,7 +120,7 @@ class ClientCleanupTrackerTest {
     }
 
     @Test
-    fun repeatedCapAfterOemSwitchPreservesOriginalMode() {
+    fun repeatedCapAfterOemSwitchPreservesLatestMode() {
         val t = ClientCleanupTracker()
         val cmd = "/system/bin/cmd game"
         t.run("$cmd list-modes $pkg", "current mode: battery")
@@ -91,7 +128,7 @@ class ClientCleanupTrackerTest {
         t.run("$cmd list-modes $pkg", "current mode: standard")
         t.run("$cmd set --fps 15 $pkg", "")
         t.run("$cmd reset $pkg", "Failed: not available")
-        assertEquals("$cmd mode battery $pkg", t.cleanupCommands().firstOrNull())
+        assertEquals("$cmd mode standard $pkg", t.cleanupCommands().firstOrNull())
     }
 
     @Test
@@ -140,10 +177,10 @@ class ClientCleanupTrackerTest {
     }
 
     @Test
-    fun unknownOrUnrestorableModeFallsBackToStandard() {
+    fun unknownModeDoesNotAuthoriseAGuessedRestore() {
         val t = ClientCleanupTracker()
         t.run("/system/bin/cmd game set --fps 30 $pkg", "")
-        assertEquals("/system/bin/cmd game mode standard $pkg", t.cleanupCommands().first())
+        assertTrue(t.cleanupCommands().isEmpty())
     }
 
     @Test
@@ -170,21 +207,30 @@ class ClientCleanupTrackerTest {
         t.run("/system/bin/cmd game set --fps 30 $pkg", "")
         t.run("/system/bin/cmd game mode battery $pkg", "")
         val commands = ArrayList<String>()
-        val outcome = t.cleanup(2) { c -> commands += c; if (commands.size == 1) "Failed: busy" else "" }
+        val outcome = t.cleanup(2) { c ->
+            if (" list-modes " in c) "current mode: battery" else {
+                commands += c
+                if (commands.size == 1) "Failed: busy" else ""
+            }
+        }
         assertEquals(List(2) { "/system/bin/cmd game reset $pkg" }, commands)
         assertEquals(CleanupOutcome(1, 0), outcome)
     }
 
     @Test
-    fun aRefusedModeStillLiftsTheCap() {
+    fun aRefusedModeDoesNotAuthoriseBlindReset() {
         val t = ClientCleanupTracker()
         t.run("/system/bin/cmd game list-modes $pkg", "current mode: battery")
         t.run("/system/bin/cmd game set --fps 30 $pkg", "")
         val mode = "/system/bin/cmd game mode battery $pkg"
-        val reset = "/system/bin/cmd game reset $pkg"
         val commands = ArrayList<String>()
-        val outcome = t.cleanup(2) { c -> commands += c; if (c == mode) "Error: failed" else "" }
-        assertEquals(listOf(mode, mode, reset), commands)
+        val outcome = t.cleanup(2) { c ->
+            if (" list-modes " in c) "current mode: custom" else {
+                commands += c
+                if (c == mode) "Error: failed" else ""
+            }
+        }
+        assertEquals(listOf(mode, mode), commands)
         assertEquals(CleanupOutcome(2, 1), outcome)
     }
 
@@ -194,7 +240,13 @@ class ClientCleanupTrackerTest {
         t.run(AwakeLocks.acquire(7), held)
         t.run("/system/bin/cmd appops get $pkg PLAY_AUDIO", "PLAY_AUDIO: allow")
         t.run("/system/bin/cmd appops set $pkg PLAY_AUDIO ignore", "")
-        assertEquals(CleanupOutcome(2, 0), t.cleanup(1) { if ("wakelock" in it) held else "" })
+        assertEquals(CleanupOutcome(2, 0), t.cleanup(1) {
+            when {
+                "wakelock" in it -> held
+                " get " in it -> "PLAY_AUDIO: ignore"
+                else -> ""
+            }
+        })
         assertEquals(CleanupOutcome(2, 2), t.cleanup(1) { if ("wakelock" in it) "" else "Unknown operation" })
     }
 

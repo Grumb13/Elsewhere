@@ -48,6 +48,7 @@
     <string name="tips_all_shizuku">Without root, Shizuku stops when the phone restarts. Open Shizuku and start it again; Elsewhere connects by itself.</string>
     <string name="tips_names_differ">Setting names differ between phones and Android versions.</string>
     <string name="main_bubble_off">Turn the bubble on to use other apps in it.</string>
+    <string name="main_bubble_stopping">Stopping…</string>
     <string name="main_bubble_starting">Starting…</string>
     <string name="main_bubble_empty">Swipe in from the handle or tap Add app above.</string>
     <string name="main_needs_setup">Finish the setup above first.</string>
@@ -166,12 +167,15 @@
     <string name="app_menu_group_sound">Sound</string>
     <string name="dock_label_close">Close</string>
     <string name="bubble_screenshot">Screenshot</string>
+    <string name="bubble_screenshot_busy">Saving a screenshot…</string>
+    <string name="main_bubble_unavailable">The sidebar could not open. Turn the bubble off and on to retry.</string>
+    <string name="main_bubble_reconnect">Waiting for the helper to connect…</string>
     <string name="bubble_screenshot_not_ready">Nothing to capture yet.</string>
     <string name="logs_export">Export</string>
     <string name="logs_clear_older">Clear older</string>
     <string name="logs_show_last">Show last </string>
     <string name="logs_default_days">1</string>
-    <string name="logs_days_desc">Number of days of logs to show</string>
+    <string name="logs_days_desc">Days to show or export. Use 0 only to clear all logs.</string>
     <string name="logs_days_in"> days in </string>
     <string name="logs_order_asc">Asc</string>
     <string name="logs_order_desc">Desc</string>
@@ -184,6 +188,7 @@
     <string name="glyph_back" translatable="false">←</string>
     <string name="glyph_chevron" translatable="false">›</string>
     <string name="log_level_label" translatable="false">%1$s %2$s</string>
+    <string name="logs_clear_failed">Some logs could not be removed. Check the list and try again.</string>
     <string name="logs_invalid_number">Invalid number</string>
     <string name="logs_search_hint">Filter logs…</string>
     <string name="logs_filter_all">All</string>
@@ -196,6 +201,7 @@
         <item quantity="other">Logs older than %1$d days will be permanently removed.</item>
     </plurals>
     <string name="logs_clear_all_message">All stored logs will be permanently removed.</string>
+    <string name="logs_cleared_all">All logs were cleared.</string>
     <plurals name="logs_cleared">
         <item quantity="one">Logs older than %1$d day were cleared.</item>
         <item quantity="other">Logs older than %1$d days were cleared.</item>
@@ -319,7 +325,7 @@
     <string name="look_color_bar">Sidebar &amp; handle</string>
     <string name="look_color_bar_desc">Background of the edge handle and sidebar dock.</string>
     <string name="look_color_accent">Active &amp; accent</string>
-    <string name="look_color_accent_desc">Plus ring, active awake button, moon badge, and accent stripe.</string>
+    <string name="look_color_accent_desc">Plus ring, moon badge, and accent stripe.</string>
     <string name="look_color_tile">Bottom bar</string>
     <string name="look_color_tile_desc">Background of the bottom control bar and sidebar + button.</string>
     <string name="look_color_text">Icons &amp; labels</string>
@@ -419,6 +425,10 @@
     <string name="performance_section_games">Games in the panel</string>
     <string name="performance_reset_message">Restores the frame-rate limits, the resolution, 60 Hz and steady performance. Choices made in an app\'s own menu stay.</string>
     <string name="settings_section_screen">Screen protection</string>
+    <string name="settings_support_elsewhere">Support Elsewhere</string>
+    <string name="settings_kofi">Ko-fi · ko-fi.com/grumb13</string>
+    <string name="url_kofi" translatable="false">https://ko-fi.com/grumb13</string>
+    <string name="kofi_open_failed">Couldn\'t open ko-fi.com/grumb13</string>
     <string name="look_section_place">Handle position</string>
     <string name="behavior_section_touch">Gestures</string>
     <string name="behavior_section_apps">Apps in the bubble</string>

@@ -10,8 +10,15 @@ internal data class TouchLog(
     val postMain: (Runnable) -> Unit,
     val write: (String) -> Unit,
     /** Troubleshooting opt-in (Prefs.logTapPositions): include tap positions in the log. */
-    val positions: () -> Boolean = { false }
-)
+    val consent: () -> Any? = { null }
+) {
+    fun finish(probe: TouchInjector.TapProbe, end: String, result: String) {
+        postMain {
+            val current = consent()
+            write(probe.line(end, result, current != null && current === probe.consent))
+        }
+    }
+}
 
 /**
  * Serializes and injects touch events from the bubble panel into a virtual
@@ -87,12 +94,13 @@ internal class TouchInjector(
         touchErrorLogged = false
         tap = if (tapsLogged < MAX_TAPS_LOGGED) {
             tapsLogged++
-            val withPosition = log.positions()
+            val token = log.consent()
+            val withPosition = token != null
             TapProbe(
                 tapsLogged, id,
                 if (withPosition) event.x.toInt() else null,
                 if (withPosition) event.y.toInt() else null,
-                sizeLabelForKey(key)
+                sizeLabelForKey(key), token
             )
         } else null
         return true
@@ -230,8 +238,7 @@ internal class TouchInjector(
             if (action == MotionEvent.ACTION_DOWN) {
                 probe.down = result
             } else {
-                val line = probe.line(actionLabel(action), result)
-                log.postMain { log.write(line) }
+                log.finish(probe, actionLabel(action), result)
             }
         }
     }
@@ -257,12 +264,14 @@ internal class TouchInjector(
     }
 
     /** One logged tap. Written on the input thread only; logged once, when it ends. */
-    internal class TapProbe(val n: Int, val display: Int, val x: Int?, val y: Int?, val size: String) {
+    internal class TapProbe(
+        val n: Int, val display: Int, val x: Int?, val y: Int?, val size: String, val consent: Any? = null
+    ) {
         @Volatile
         var down = "not sent"
 
-        fun line(end: String, result: String): String {
-            val where = if (x != null && y != null) "at ($x, $y) of $size" else "($size)"
+        fun line(end: String, result: String, allowed: Boolean = true): String {
+            val where = if (allowed && x != null && y != null) "at ($x, $y) of $size" else "($size)"
             return "tap $n/$MAX_TAPS_LOGGED on display $display $where: DOWN=$down, $end=$result"
         }
     }

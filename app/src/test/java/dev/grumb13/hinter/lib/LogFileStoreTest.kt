@@ -9,6 +9,65 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class LogFileStoreTest {
+    @Test fun partialClearPreservesBrokenRecordAndNewerEntries() {
+        val dir = tmp.newFolder("partial")
+        val store = LogFileStore(dir)
+        store.append(Logging.Level.INFO, null, "old", 1000)
+        store.append(Logging.Level.INFO, null, "recent", 3000)
+        val file = File(dir, "app.log")
+        file.appendText("broken")
+        assertTrue(store.clearOlderThan(2000))
+        assertTrue(file.readLines().contains("broken"))
+        assertTrue(store.readSince(0, false).values.single().contains("recent"))
+    }
+
+    @Test fun corruptUtf8DoesNotGetRewrittenDuringPartialClear() {
+        val dir = tmp.newFolder("corrupt")
+        val store = LogFileStore(dir)
+        store.append(Logging.Level.INFO, null, "valid")
+        val file = File(dir, "app.log")
+        val bytes = file.readBytes().apply { this[lastIndex - 2] = 0xff.toByte() }
+        file.writeBytes(bytes)
+        assertFalse(store.clearOlderThan(0))
+        assertTrue(bytes.contentEquals(file.readBytes()))
+    }
+
+    @Test fun clearAllIgnoresClockAndRemovesStagingFiles() {
+        val dir = tmp.newFolder("future")
+        val store = LogFileStore(dir, 200)
+        repeat(15) { store.append(Logging.Level.INFO, null, "future", 2_000_000_000_000L) }
+        File(dir, "app.log.1.tmp").writeText("sensitive")
+        assertTrue(store.clearAll())
+        assertTrue(dir.listFiles()!!.isEmpty())
+        store.append(Logging.Level.INFO, null, "new", 1_800_000_000_000L)
+        assertTrue(store.readSince(1_900_000_000_000L, false).isEmpty())
+        assertTrue(store.clearAll())
+        assertTrue(store.clearAll())
+        File(dir, "app.log").mkdir()
+        assertFalse(store.clearAll())
+    }
+
+    @Test
+    fun failedReadDoesNotDiscardTheOtherFile() {
+        val dir = tmp.newFolder("bad")
+        val backup = File(dir, "app.log.1")
+        backup.writeText("unreadable record")
+        File(dir, "app.log").mkdir()
+        LogFileStore(dir).clearOlderThan(0)
+        assertEquals("unreadable record", backup.readText())
+    }
+
+    @Test
+    fun aSingleLargeUtf8RecordStaysBoundedAndReadable() {
+        val dir = tmp.newFolder("large")
+        val store = LogFileStore(dir, 200)
+        store.append(Logging.Level.INFO, null, "ø🍓\n".repeat(200))
+        assertTrue(File(dir, "app.log").length() <= 200)
+        val text = store.readSince(0, false).values.single()
+        assertFalse(text.contains('�'))
+        assertTrue(text.contains("truncated"))
+    }
+
 
     @get:Rule
     val tmp = TemporaryFolder()

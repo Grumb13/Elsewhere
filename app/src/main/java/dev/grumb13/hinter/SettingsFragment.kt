@@ -1,9 +1,12 @@
 package dev.grumb13.hinter
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.Toast
+import androidx.core.net.toUri
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.grumb13.hinter.services.ExtendService
 
@@ -73,5 +76,17 @@ class SettingsFragment : SettingsPageFragment() {
             PhoneTips.tips(brand).joinToString("\n") { getString(R.string.tips_bullet, getString(it)) },
             getString(R.string.tips_names_differ)
         ))
+
+        val support = addSection(getString(R.string.settings_support_elsewhere))
+        linkRow(support, R.drawable.outline_coffee_24, getString(R.string.settings_kofi)) {
+            val context = requireContext()
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, getString(R.string.url_kofi).toUri()))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(context, R.string.kofi_open_failed, Toast.LENGTH_SHORT).show()
+            } catch (_: SecurityException) {
+                Toast.makeText(context, R.string.kofi_open_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }

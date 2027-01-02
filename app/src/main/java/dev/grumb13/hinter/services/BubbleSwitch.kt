@@ -50,7 +50,7 @@ object BubbleSwitch {
      */
     fun stop(ctx: Context, done: () -> Unit = {}) {
         val app = ctx.applicationContext
-        Prefs(app).bubbleEnabled = false
+        Prefs(app).turnBubbleOff()
         if (isStopping) {
             pendingStopCallbacks += done
             return
@@ -88,6 +88,11 @@ object BubbleSwitch {
     internal fun onServiceDestroyed() {
         if (!isStopping) return
         finishStop()
+    }
+
+    /** Recreated screens also need the end of a stop started by another screen or the tile. */
+    internal fun afterStop(done: () -> Unit) {
+        if (!isStopping) done() else if (done !in pendingStopCallbacks) pendingStopCallbacks += done
     }
 
     private fun finishStop() {

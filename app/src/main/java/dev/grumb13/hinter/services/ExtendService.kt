@@ -466,7 +466,7 @@ class ExtendService : Service(), BubbleController.Host {
     override fun onSessionCountChanged(count: Int) = updateNotification(count)
 
     override fun onTurnOffRequested() {
-        prefs.bubbleEnabled = false
+        prefs.turnBubbleOff()
         Toast.makeText(
             applicationContext,
             getString(R.string.service_turned_off, getString(R.string.app_name)),

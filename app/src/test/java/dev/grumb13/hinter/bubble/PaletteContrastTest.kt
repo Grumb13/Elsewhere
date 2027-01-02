@@ -45,6 +45,18 @@ class PaletteContrastTest {
     }
 
     @Test
+    fun activeAwakeButtonIsGreenInEveryTheme() {
+        for (theme in LookTheme.entries) for (night in listOf(true, false)) {
+            val p = Palette.of(LookSettings(theme = theme), night, null)
+            val c = awakeOnColor(p)
+            val (r, g, b) = listOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+            val name = "${theme.key} night=$night: ${Integer.toHexString(c)}"
+            assertTrue("$name is not green", g > r + 30 && g > b + 30)
+            assertTrue("$name does not read on the bottom bar", contrast(c, p.dock) >= 2.99)
+        }
+    }
+
+    @Test
     fun lightThemeStatusColoursReachThreeToOne() {
         val p = Palette.LIGHT
         listOf("asleep" to p.asleep, "capped" to p.capped).forEach { (name, colour) ->

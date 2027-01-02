@@ -32,6 +32,9 @@ class HiddenFpsLimiter(
 ) {
     private val opLock = Any()
 
+    // Even a diagnostic query updates the watchdog's last observation. Never interleave it with a cap.
+    internal fun diagnosticModes(pkg: String): String? = synchronized(opLock) { shell("$CMD list-modes $pkg") }
+
     // Packages already reported as "not a game" this run (logged once).
     private val notGames = HashSet<String>()
 
@@ -50,9 +53,7 @@ class HiddenFpsLimiter(
         }
     }
 
-    private fun persistState(map: ConcurrentHashMap<String, String>) {
-        save(HashMap(map))
-    }
+    private val journal = RestoreJournal(save, log)
 
     fun isCapped(pkg: String): Boolean = fpsNow.containsKey(pkg)
 
@@ -80,7 +81,7 @@ class HiddenFpsLimiter(
     private fun capLocked(pkg: String, fps: Int, why: String) {
         val current = state()
         val saved = current[pkg]
-        if (saved != null && saved != RESET_PENDING) {
+        if (saved != null && !isPending(saved)) {
             updateCapped(pkg, fps, why)
         } else {
             applyNewCap(pkg, fps, why, current, saved)
@@ -90,6 +91,11 @@ class HiddenFpsLimiter(
     private fun updateCapped(pkg: String, fps: Int, why: String) {
         val before = fpsNow[pkg]
         if (before == fps) return
+        val mode = currentMode(shell("$CMD list-modes $pkg")) ?: return
+        if (mode != CUSTOM) {
+            if (mode !in RESTORABLE || !journal.record(state(), pkg, mode)) return
+            fpsNow.remove(pkg)
+        }
         val r = shell("$CMD set --fps $fps $pkg")
         if (isSetFailed(r)) {
             log(
@@ -118,7 +124,7 @@ class HiddenFpsLimiter(
                 log("fps limit: Android does not count $pkg as a game - it keeps full speed")
                 true
             }
-            mode == null -> {
+            mode == null || mode != CUSTOM && mode !in RESTORABLE -> {
                 log("fps limit for $pkg not set: unexpected answer: ${oneLine(modes)}")
                 true
             }
@@ -129,8 +135,7 @@ class HiddenFpsLimiter(
             else -> false
         }
         if (skip) return
-        current[pkg] = mode!!
-        persistState(current)
+        if (!journal.record(current, pkg, mode!!)) return
         val r = shell("$CMD set --fps $fps $pkg")
         if (isSetFailed(r)) {
             handleNewCapFailure(pkg, fps, why, saved, r)
@@ -150,8 +155,7 @@ class HiddenFpsLimiter(
         }
         val current = state()
         // A failed new cap must not lose an older pending reset.
-        if (saved == RESET_PENDING) current[pkg] = RESET_PENDING else current.remove(pkg)
-        persistState(current)
+        if (!journal.record(current, pkg, saved)) return
         log("fps limit $fps for $pkg ($why) failed (rolled back): ${oneLine(r)}")
     }
 
@@ -195,7 +199,7 @@ class HiddenFpsLimiter(
     private fun verifyByMode(pkg: String, fps: Int, drew: String, uid: Int?, modes: String): String? {
         val mode = currentMode(modes)
         return when {
-            mode == null -> explain(
+            mode == null || mode != CUSTOM && mode !in RESTORABLE -> explain(
                 pkg,
                 "unexpected-${oneLine(modes)}",
                 "fps limit for $pkg not checked: requested $fps fps (Hinter), reader $drew fps; unexpected answer: " +
@@ -211,8 +215,7 @@ class HiddenFpsLimiter(
         // mode as the one to restore, so uncap does not put a stale older mode back.
         val current = state()
         if (current[pkg] != mode) {
-            current[pkg] = mode
-            persistState(current)
+            if (!journal.record(current, pkg, mode)) return null
         }
         val r = shell("$CMD set --fps $fps $pkg")
         val failed = isSetFailed(r)
@@ -278,9 +281,33 @@ class HiddenFpsLimiter(
     fun uncap(pkg: String) = synchronized(opLock) {
         val current = state()
         val prev = current[pkg] ?: return
+        if (!isPending(prev) && prev !in RESTORABLE) return
         var mode = restoreModeFor(prev)
         var r1: String? = null
-        if (prev != RESET_PENDING) {
+        if (isPending(prev)) {
+            when (resetDecision(prev, shell("$CMD list-modes $pkg"))) {
+                RestoreDecision.UNKNOWN -> return
+                RestoreDecision.EXTERNAL -> {
+                    journal.record(current, pkg, null)
+                    return
+                }
+                RestoreDecision.OWNED -> Unit
+            }
+        } else {
+            when (restoreDecision(shell("$CMD list-modes $pkg"))) {
+                RestoreDecision.UNKNOWN -> {
+                    log("fps mode for $pkg not checked; keeping restore entry")
+                    return
+                }
+                RestoreDecision.EXTERNAL -> {
+                    fpsNow.remove(pkg)
+                    explained.remove(pkg)
+                    log("fps mode for $pkg already changed; no mode or reset sent")
+                    journal.record(current, pkg, null)
+                    return
+                }
+                RestoreDecision.OWNED -> Unit
+            }
             r1 = shell("$CMD mode $mode $pkg")
             // 1.7.0: Samsung answered "Game mode: performance not supported by …" (18/12);
             // standard is always there.
@@ -298,8 +325,7 @@ class HiddenFpsLimiter(
             // Mode restoration removes the active intervention. A failed reset
             // leaves cleanup work, not an active cap or a reason to re-verify it.
             fpsNow.remove(pkg)
-            current[pkg] = RESET_PENDING
-            persistState(current)
+            if (!journal.record(current, pkg, pending(mode))) return
         }
         val r2 = shell("$CMD reset $pkg")
         if (isSetFailed(r2)) {
@@ -307,9 +333,8 @@ class HiddenFpsLimiter(
             log("fps limit reset for $pkg failed: ${if (r2 == null) "no connection to Shizuku" else oneLine(r2)}")
             return
         }
-        current.remove(pkg)
+        if (!journal.record(current, pkg, null)) return
         explained.remove(pkg)
-        persistState(current)
         if (r1 == null) log("fps limit reset for $pkg (game mode already restored): ${oneLine(r2)}")
         else log(
             "fps limit removed for $pkg (game mode $mode): " +
@@ -326,6 +351,19 @@ class HiddenFpsLimiter(
         const val FPS = 30
         /** Persisted state value: the old mode is already restored; only `cmd game reset` remains. */
         const val RESET_PENDING = "reset-only"
+        internal fun pending(mode: String) = "$RESET_PENDING:$mode"
+        internal fun isPending(value: String) = value == RESET_PENDING || value.startsWith("$RESET_PENDING:")
+
+        /** Old markers lack the mode. Never guess it or reset a new custom intervention. */
+        internal fun resetDecision(marker: String, output: String?): RestoreDecision {
+            val expected = marker.substringAfter(':', "")
+            val actual = currentMode(output)
+            return when {
+                expected !in RESTORABLE || actual !in RESTORABLE -> RestoreDecision.UNKNOWN
+                actual != expected -> RestoreDecision.EXTERNAL
+                else -> RestoreDecision.OWNED
+            }
+        }
         private const val CMD = "/system/bin/cmd game"
         private const val CUSTOM = "custom"
         private val RESTORABLE = setOf("standard", "performance", "battery")
@@ -379,7 +417,12 @@ class HiddenFpsLimiter(
         /** `cmd game` refuses packages without android:appCategory="game". */
         fun isNotGame(output: String): Boolean = output.contains("is not of game type")
 
-        /** Modes `cmd game mode` can set back; anything else becomes standard. */
+        internal fun restoreDecision(output: String?): RestoreDecision = when (currentMode(output)) {
+            CUSTOM -> RestoreDecision.OWNED
+            in RESTORABLE -> RestoreDecision.EXTERNAL
+            else -> RestoreDecision.UNKNOWN
+        }
+
         fun restoreModeFor(previous: String): String = if (previous in RESTORABLE) previous else "standard"
 
         /** True when `cmd game set --fps` could not run or reported an error. */
@@ -388,10 +431,9 @@ class HiddenFpsLimiter(
             val trimmed = output.trim()
             return trimmed.startsWith("Error", ignoreCase = true) ||
                 isNotSupported(trimmed) || trimmed.contains("permission denied", true) ||
-                trimmed.contains("Exception", ignoreCase = true) ||
+                reportsFailure(trimmed) ||
                 trimmed.contains("Unknown command", ignoreCase = true) ||
-                trimmed.contains("not of game type", ignoreCase = true) ||
-                trimmed.contains("Failed", ignoreCase = true)
+                trimmed.contains("not of game type", ignoreCase = true)
         }
 
         private fun oneLine(s: String?): String = s.orEmpty().trim().replace('\n', ' ').take(ANSWER_CHARS)

@@ -2,15 +2,8 @@ package dev.grumb13.hinter.lib
 
 import android.content.Context
 import android.util.Log
-import java.io.BufferedReader
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.io.InputStreamReader
-import java.nio.charset.StandardCharsets
-import java.text.ParseException
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -21,7 +14,6 @@ private const val HOURS_PER_DAY = 24L
 private const val MINUTES_PER_HOUR = 60L
 private const val SECONDS_PER_MINUTE = 60L
 private const val MS_PER_SECOND = 1000L
-private const val ESCAPE_ROOM = 8
 
 class Logging(val ctx: Context) {
     private val appCtx = ctx.applicationContext
@@ -73,11 +65,21 @@ class Logging(val ctx: Context) {
         Log.e(tag ?: "Hinter", error.message ?: error.javaClass.simpleName, error)
     }
 
-    fun clearLogsOlderThan(days: Int) {
-        flushPendingWrites()
-        val cutoff = cutoffFor(System.currentTimeMillis(), days)
-        store.clearOlderThan(cutoff)
-        i("Logs older than ${logDateFormat.get()!!.format(Date(cutoff))} were cleared.", "Logging")
+    /** Called on the activity IO queue, never from the writer itself. */
+    fun clearLogsOlderThan(days: Int): Boolean = try {
+        writer.submit<Boolean> {
+            if (days == 0) {
+                val cleared = store.clearAll()
+                appCtx.deleteSharedPreferences(LEGACY_PREFS_NAME) && cleared
+            } else {
+                store.clearOlderThan(cutoffFor(System.currentTimeMillis(), days))
+            }
+        }.get()
+    } catch (interrupted: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
+    } catch (_: Exception) {
+        false
     }
 
     fun getLogsOf(days: Int, descendingOrder: Boolean): Map<String, String> {
@@ -136,205 +138,6 @@ class Logging(val ctx: Context) {
                 dir.absolutePath
             }
             return stores.computeIfAbsent(key) { LogFileStore(dir) }
-        }
-    }
-}
-
-/**
- * Append-only rotating log file store (`app.log` + `app.log.1`), bounded to
- * 2 × [maxFileBytes]. Replaces the old SharedPreferences("logs") store that
- * rewrote the full XML on every log line.
- */
-internal class LogFileStore(
-    private val dir: File,
-    private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
-) {
-    private val lock = Any()
-    private val currentFile = File(dir, "app.log")
-    private val backupFile = File(dir, "app.log.1")
-    private var lastTimestampMs = 0L
-
-    fun append(
-        level: Logging.Level,
-        tag: String?,
-        message: String,
-        nowMs: Long = System.currentTimeMillis(),
-        fsync: Boolean = false
-    ) {
-        val logEntry = if (tag != null) "[$tag] $message\n" else "$message\n"
-        synchronized(lock) {
-            try {
-                if (!dir.exists()) dir.mkdirs()
-                val t = if (nowMs <= lastTimestampMs) lastTimestampMs + 1L else nowMs
-                lastTimestampMs = t
-                val key = "${Logging.logDateFormat.get()!!.format(Date(t))}|${level.key}"
-                val line = "$key\t${escape(logEntry)}\n"
-                if (currentFile.exists() && currentFile.length() >= maxFileBytes) {
-                    rotate()
-                }
-                FileOutputStream(currentFile, true).use { fos ->
-                    fos.write(line.toByteArray(StandardCharsets.UTF_8))
-                    fos.flush()
-                    if (fsync) {
-                        try {
-                            fos.fd.sync()
-                        } catch (_: Throwable) {
-                        }
-                    }
-                }
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    fun readSince(cutoffMs: Long, descendingOrder: Boolean): Map<String, String> {
-        val entries = synchronized(lock) {
-            readAllLocked().filter { it.timestampMs >= cutoffMs }
-        }
-        val sorted = if (descendingOrder) entries.sortedByDescending { it.key }
-        else entries.sortedBy { it.key }
-        val result = LinkedHashMap<String, String>(sorted.size)
-        for (entry in sorted) {
-            result[entry.key] = entry.value
-        }
-        return result
-    }
-
-    fun clearOlderThan(cutoffMs: Long) {
-        synchronized(lock) {
-            try {
-                val kept = readAllLocked().filter { it.timestampMs >= cutoffMs }
-                if (backupFile.exists()) backupFile.delete()
-                if (kept.isEmpty()) {
-                    if (currentFile.exists()) currentFile.delete()
-                    return
-                }
-                if (!dir.exists()) dir.mkdirs()
-                // Keep at most 2 * maxFileBytes (newest entries) split across backup + current
-                // so repeated clears never grow app.log.1 beyond maxFileBytes.
-                val encoded = kept.map { entry ->
-                    "${entry.key}\t${escape(entry.value)}\n".toByteArray(StandardCharsets.UTF_8)
-                }
-                val currentLines = ArrayList<ByteArray>()
-                val backupLines = ArrayList<ByteArray>()
-                var currentBytes = 0L
-                var backupBytes = 0L
-                for (i in encoded.lastIndex downTo 0) {
-                    val bytes = encoded[i]
-                    if (currentBytes + bytes.size <= maxFileBytes || currentLines.isEmpty()) {
-                        currentLines.add(bytes)
-                        currentBytes += bytes.size
-                    } else if (backupBytes + bytes.size <= maxFileBytes) {
-                        backupLines.add(bytes)
-                        backupBytes += bytes.size
-                    } else {
-                        break
-                    }
-                }
-                currentLines.reverse()
-                backupLines.reverse()
-                if (backupLines.isNotEmpty()) {
-                    writeAtomically(backupFile, backupLines)
-                }
-                writeAtomically(currentFile, currentLines)
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun writeAtomically(target: File, lines: List<ByteArray>) {
-        val tmp = File(dir, "${target.name}.tmp")
-        FileOutputStream(tmp, false).use { fos ->
-            for (line in lines) {
-                fos.write(line)
-            }
-            fos.flush()
-        }
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
-            tmp.delete()
-        }
-    }
-
-    private fun rotate() {
-        if (backupFile.exists()) backupFile.delete()
-        if (!currentFile.renameTo(backupFile)) {
-            try {
-                currentFile.copyTo(backupFile, overwrite = true)
-                currentFile.delete()
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private data class Record(val key: String, val timestampMs: Long, val value: String)
-
-    private fun readAllLocked(): List<Record> {
-        val out = ArrayList<Record>()
-        val fmt = Logging.logDateFormat.get()!!
-        for (file in arrayOf(backupFile, currentFile)) {
-            if (!file.exists()) continue
-            try {
-                BufferedReader(InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)).use { reader ->
-                    reader.lineSequence().mapNotNull { recordOf(it, fmt) }.toCollection(out)
-                }
-            } catch (_: Throwable) {
-            }
-        }
-        return out
-    }
-
-    /** "<time>|<level>\t<text>"; null for a line that is not a record. */
-    private fun recordOf(raw: String, fmt: SimpleDateFormat): Record? {
-        val tab = raw.indexOf('\t')
-        if (tab <= 0) return null
-        val key = raw.substring(0, tab)
-        val sep = key.indexOf('|')
-        val time = if (sep > 0) timeOf(key.substring(0, sep), fmt) else null
-        return time?.let { Record(key, it, unescape(raw.substring(tab + 1))) }
-    }
-
-    private fun timeOf(text: String, fmt: SimpleDateFormat): Long? = try {
-        fmt.parse(text)?.time
-    } catch (_: ParseException) {
-        null
-    }
-
-    companion object {
-        const val DEFAULT_MAX_FILE_BYTES = 256L * 1024L
-
-        internal fun escape(s: String): String {
-            val sb = StringBuilder(s.length + ESCAPE_ROOM)
-            for (ch in s) {
-                when (ch) {
-                    '\\' -> sb.append("\\\\")
-                    '\n' -> sb.append("\\n")
-                    '\r' -> sb.append("\\r")
-                    '\t' -> sb.append("\\t")
-                    else -> sb.append(ch)
-                }
-            }
-            return sb.toString()
-        }
-
-        /** What backslash + [code] stands for; null when it is not one of ours. */
-        private fun plainOf(code: Char): Char? = when (code) {
-            '\\' -> '\\'
-            'n' -> '\n'
-            'r' -> '\r'
-            't' -> '\t'
-            else -> null
-        }
-
-        internal fun unescape(s: String): String {
-            val sb = StringBuilder(s.length)
-            var i = 0
-            while (i < s.length) {
-                val plain = if (s[i] == '\\' && i + 1 < s.length) plainOf(s[i + 1]) else null
-                sb.append(plain ?: s[i])
-                i += if (plain == null) 1 else 2
-            }
-            return sb.toString()
         }
     }
 }

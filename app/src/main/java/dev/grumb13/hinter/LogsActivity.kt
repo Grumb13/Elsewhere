@@ -46,7 +46,19 @@ class LogsActivity : AppCompatActivity() {
     val exportLogsBtn by lazy { findViewById<MaterialButton>(R.id.exportLogs) }
 
     /** The last value the days field held that parsed as a number (1 = the default). */
-    private var lastValidDays = 1
+    private val range = LogDays()
+    private var busy = false
+
+    private fun updateActions() {
+        val enabled = !busy && range.action(daysLimit.text) != null
+        exportLogsBtn.isEnabled = enabled && range.export(daysLimit.text) != null
+        clearLogsBtn.isEnabled = enabled
+    }
+
+    private fun setBusy(value: Boolean) {
+        busy = value
+        updateActions()
+    }
     private var selectedLevel: Logging.Level? = null
     private var searchQuery: String = ""
     private var loadedLogs: Map<String, String> = emptyMap()
@@ -113,12 +125,12 @@ class LogsActivity : AppCompatActivity() {
 
     private fun setUpFilters() {
         daysLimit.doOnTextChanged { text, _, _, _ ->
-            val parsed = text?.toString()?.toIntOrNull()
-            if (parsed == null || parsed < 0) {
+            val parsed = range.read(text)
+            updateActions()
+            if (parsed == null) {
                 daysLimit.error = getString(R.string.logs_invalid_number)
             } else {
                 daysLimit.error = null
-                lastValidDays = parsed
                 scheduleReload()
             }
         }
@@ -145,8 +157,8 @@ class LogsActivity : AppCompatActivity() {
     }
 
     private fun exportLogs() {
-        exportLogsBtn.isEnabled = false
-        val days = lastValidDays
+        val days = range.export(daysLimit.text) ?: return
+        setBusy(true)
         io.execute {
             try {
                 val now = Date()
@@ -159,7 +171,7 @@ class LogsActivity : AppCompatActivity() {
                 val name = LogExport.fileName(now)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    exportLogsBtn.isEnabled = true
+                    setBusy(false)
                     Toast.makeText(
                         applicationContext, getString(R.string.logs_export_saved, name), Toast.LENGTH_LONG
                     ).show()
@@ -176,7 +188,7 @@ class LogsActivity : AppCompatActivity() {
                 logging.e("export failed: ${expected.javaClass.simpleName}: ${expected.message}", "LogExport")
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    exportLogsBtn.isEnabled = true
+                    setBusy(false)
                     Toast.makeText(
                         applicationContext,
                         getString(R.string.logs_export_failed, expected.message ?: expected.javaClass.simpleName),
@@ -196,7 +208,7 @@ class LogsActivity : AppCompatActivity() {
     }
 
     private fun askToClearLogs() {
-        val days = lastValidDays
+        val days = range.action(daysLimit.text) ?: return
         val message = if (days == 0) getString(R.string.logs_clear_all_message)
         else resources.getQuantityString(R.plurals.logs_clear_confirm_message, days, days)
         clearDialog?.dismiss()
@@ -212,15 +224,22 @@ class LogsActivity : AppCompatActivity() {
     }
 
     private fun clearLogs(days: Int) {
-        clearLogsBtn.isEnabled = false
+        setBusy(true)
         io.execute {
-            logging.clearLogsOlderThan(days)
+            val cleared = logging.clearLogsOlderThan(days)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                clearLogsBtn.isEnabled = true
+                setBusy(false)
+                filterSeq.incrementAndGet()
+                loadedLogs = emptyMap()
+                applyFilters()
                 Toast.makeText(
                     applicationContext,
-                    resources.getQuantityString(R.plurals.logs_cleared, days, days),
+                    when {
+                        !cleared -> getString(R.string.logs_clear_failed)
+                        days == 0 -> getString(R.string.logs_cleared_all)
+                        else -> resources.getQuantityString(R.plurals.logs_cleared, days, days)
+                    },
                     Toast.LENGTH_LONG
                 ).show()
                 updateLogView()
@@ -290,7 +309,7 @@ class LogsActivity : AppCompatActivity() {
     }
 
     fun updateLogView() {
-        val days = lastValidDays
+        val days = range.lastValid
         val desc = descending.isChecked
         val seq = loadSeq.incrementAndGet()
         io.execute {

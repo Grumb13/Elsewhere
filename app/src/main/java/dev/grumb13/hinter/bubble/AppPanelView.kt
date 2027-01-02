@@ -41,6 +41,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
 
         /** Frame pacing while [key] was shown (see [FrameStats]); called when it stops showing. */
         fun onPanelStats(key: String, summary: String) {}
+        fun onPanelFallback() {}
     }
 
     var listener: Listener? = null
@@ -65,7 +66,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
     private var spec: DisplaySpec? = null
     private var texture: TextureView? = null
 
-    /** Lab: stands in for [texture] when the hybrid panel is switched on (never in release). */
+    /** Replaces [texture] on supported devices with the native library available. */
     internal var hybrid: HybridPictureView? = null
         private set
     private var surfaceIdHash: Int = 0
@@ -194,6 +195,7 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
                 hybrid = null
                 removeView(view)
                 showTexture(key, spec)
+                listener?.onPanelFallback()
             }
         }
         hybrid = view
@@ -228,10 +230,14 @@ class AppPanelView(ctx: Context) : FrameLayout(ctx) {
      * thread.
      */
     fun captureLater(on: Executor, then: (Bitmap?) -> Unit) {
-        if (sawFrame && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hybrid?.copyLater(on, then) == true) {
-            return
-        }
-        then(capture())
+        captureSource(
+            hybrid = hybrid != null,
+            enqueue = {
+                sawFrame && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hybrid?.copyLater(on, then) == true
+            },
+            texture = { spec?.let(::captureTexture) },
+            then = then
+        )
     }
 
     /**

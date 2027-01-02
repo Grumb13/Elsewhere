@@ -36,6 +36,7 @@ internal class DisplayMonitor(
     private val shownKey: () -> String?,
     private val panelSurface: () -> Surface?,
     private val isFpsCapped: (String) -> Boolean,
+    private val diagnosticModes: (String) -> String?,
     private val shellOrNull: (String) -> String?,
     private val anyAwake: () -> Boolean,
     private val isAwake: (String) -> Boolean,
@@ -443,7 +444,7 @@ internal class DisplayMonitor(
                     ?: "no process"
                 val proc = StallProbe.process(shellOrNull("/system/bin/dumpsys activity processes $pkg"))
                 val mode =
-                    shellOrNull("/system/bin/cmd game list-modes $pkg")?.trim()?.replace('\n', ' ')?.take(ANSWER_CHARS)
+                    diagnosticModes(pkg)?.trim()?.replace('\n', ' ')?.take(ANSWER_CHARS)
                 main.post {
                     log("$pkg stuck probe: pid ${pid ?: "?"}; $threads; process: $proc; game mode: ${mode ?: "?"}")
                 }

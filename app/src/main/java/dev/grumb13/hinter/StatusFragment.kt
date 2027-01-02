@@ -35,6 +35,7 @@ import dev.grumb13.hinter.Utils.isShizukuAllowed
 import dev.grumb13.hinter.Utils.isShizukuSetup
 import dev.grumb13.hinter.Utils.miuiRequirements
 import dev.grumb13.hinter.bubble.StatusApp
+import dev.grumb13.hinter.bubble.canSwitchBubble
 import dev.grumb13.hinter.services.BubbleSwitch
 import dev.grumb13.hinter.services.ExtendService
 import rikka.shizuku.Shizuku
@@ -137,7 +138,9 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         val switch = view.findViewById<MaterialSwitch>(R.id.bubbleSwitch)
         // The switch only shows the real state, so a cancelled "Turn off?" leaves it on.
         view.findViewById<View>(R.id.addApp).setOnClickListener {
-            ExtendService.instance?.controller?.takeIf { it.canAddFromHome }?.onPlusTap()
+            if (prefs.bubbleEnabled && ready()) {
+                ExtendService.instance?.controller?.takeIf { it.canAddFromHome }?.onPlusTap()
+            }
         }
         card.setOnClickListener { onSwitch(!switch.isChecked) }
         view.findViewById<View>(R.id.setupSummary).setOnClickListener {
@@ -212,11 +215,24 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         }
 
         showGlow(root)
-        val on = prefs.bubbleEnabled && allowed
-        renderSwitch(root, on, allowed)
-        val controller = if (on) ExtendService.instance?.controller else null
+        val service = ExtendService.instance
+        val on = prefs.bubbleEnabled && (allowed || service != null)
+        val controller = if (on) service?.controller else null
         if (isResumed) controller?.onStatusChanged = statusListener
-        renderRunning(root, controller?.statusApps().orEmpty(), on, allowed)
+        val state = controller?.readiness(overlayOk)
+        val stopping = BubbleSwitch.isStopping
+        if (stopping) BubbleSwitch.afterStop(statusListener)
+        val hint = when {
+            stopping -> R.string.main_bubble_stopping
+            !allowed || !overlayOk -> R.string.bubble_setup_hint
+            !on -> R.string.bubble_off_hint
+            state == null -> R.string.main_bubble_starting
+            !state.connected -> R.string.main_bubble_reconnect
+            !state.usable -> R.string.main_bubble_unavailable
+            else -> R.string.bubble_on_hint
+        }
+        renderSwitch(root, on, canSwitchBubble(allowed, on, stopping), hint)
+        renderRunning(root, controller?.statusApps().orEmpty(), on, allowed, hint, state?.canAdd == true)
         refreshSetupFold(root, allowed && overlayOk)
     }
 
@@ -243,7 +259,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     /** What the switch card is painted for; equal = not painted again. */
     private var switchShown: Boolean? = null
 
-    private fun renderSwitch(root: View, on: Boolean, ready: Boolean) {
+    private fun renderSwitch(root: View, on: Boolean, ready: Boolean, hint: Int) {
         val ctx = requireContext()
         root.findViewById<MaterialCardView>(R.id.bubbleCard).apply {
             isEnabled = ready
@@ -252,11 +268,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         val switch = root.findViewById<MaterialSwitch>(R.id.bubbleSwitch)
         switch.isChecked = on
         val glow = glow ?: return
-        root.findViewById<TextView>(R.id.bubbleHint).setText(when {
-            !ready -> R.string.bubble_setup_hint
-            on -> R.string.bubble_on_hint
-            else -> R.string.bubble_off_hint
-        })
+        root.findViewById<TextView>(R.id.bubbleHint).setText(hint)
         if (switchShown == on) return
         switchShown = on
         glow.tint(switch)
@@ -266,8 +278,10 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     }
 
     /** One tile per app with what it draws now, or a line that says why there are none. */
-    private fun renderRunning(root: View, apps: List<StatusApp>, on: Boolean, ready: Boolean) {
-        updateRunningHeader(root, apps, on, ready)
+    private fun renderRunning(
+        root: View, apps: List<StatusApp>, on: Boolean, ready: Boolean, hint: Int, canAdd: Boolean
+    ) {
+        updateRunningHeader(root, apps, on, ready, hint, canAdd)
         val shown = apps.map { it.shown }
         if (shown == runningShown) return
         runningShown = shown
@@ -280,12 +294,13 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         apps.forEach { app -> runningRows[app.pkg]?.let { bindRunning(it, app) } }
     }
 
-    private fun updateRunningHeader(root: View, apps: List<StatusApp>, on: Boolean, ready: Boolean) {
+    private fun updateRunningHeader(
+        root: View, apps: List<StatusApp>, on: Boolean, ready: Boolean, hint: Int, canAdd: Boolean
+    ) {
         root.findViewById<View>(R.id.runningGroup).visibility = if (ready) View.VISIBLE else View.GONE
         root.findViewById<TextView>(R.id.runningTitle).text = if (apps.isEmpty()) {
             getString(R.string.main_running_title)
         } else getString(R.string.running_count, apps.size)
-        val canAdd = on && ExtendService.instance?.controller?.canAddFromHome == true
         root.findViewById<View>(R.id.addApp).visibility = if (canAdd) View.VISIBLE else View.GONE
         root.findViewById<View>(R.id.runningList).visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
         root.findViewById<View>(R.id.emptyGroup).visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
@@ -295,7 +310,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
         root.findViewById<TextView>(R.id.runningEmpty).apply {
             setText(when {
                 !on -> R.string.main_bubble_off
-                !canAdd -> R.string.main_bubble_starting
+                !canAdd -> hint
                 else -> R.string.main_bubble_empty
             })
         }
@@ -499,6 +514,7 @@ class StatusFragment : Fragment(R.layout.fragment_status) {
     }
 
     private fun onSwitch(checked: Boolean) {
+        if (BubbleSwitch.isStopping) return
         if (checked) {
             prefs.bubbleEnabled = true
             startBubbleIfWanted()

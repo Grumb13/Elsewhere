@@ -1,8 +1,10 @@
 package dev.grumb13.hinter.services
 
+internal const val LOST_REPLY = "Error: command reply lost"
+
 /** The process might already have applied a mutation before the reply was lost. */
 internal fun commandUncertain(result: String?): Boolean =
-    result == "Error: command timed out" || result == "Error: incomplete command output"
+    result == LOST_REPLY || result == "Error: command timed out" || result == "Error: incomplete command output"
 
 /** Null exit status means timeout. Partial output is not a successful command. */
 internal fun commandOutcome(exitCode: Int?, output: String, complete: Boolean): String = when {

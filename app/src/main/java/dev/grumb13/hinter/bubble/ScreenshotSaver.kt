@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import dev.grumb13.hinter.lib.publishPending
 import java.io.IOException
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -44,19 +45,13 @@ object ScreenshotSaver {
         }
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values) ?: throw IOException("the media store refused the file")
-        try {
+        return publishPending({ resolver.delete(uri, null, null) }) {
             val out = openOrThrow(resolver, uri)
             writePng(bitmap, out)
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             if (resolver.update(uri, values, null, null) != 1) throw IOException("Could not publish screenshot")
-            return uri
-        } catch (expected: Exception) {
-            try {
-                resolver.delete(uri, null, null)
-            } catch (_: Exception) {
-            }
-            throw expected
+            uri
         }
     }
 
