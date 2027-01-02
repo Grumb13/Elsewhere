@@ -1,4 +1,4 @@
-Hinter
+Elsewhere (formerly Hinter)
 Copyright (C) 2026 Grumb13
 
 This program is free software: you can redistribute it and/or modify
@@ -6,15 +6,15 @@ it under the terms of the GNU General Public License as published by
 the Free Software Foundation, version 3 of the License only
 (SPDX-License-Identifier: GPL-3.0-only).
 
-Hinter is a derivative of Extendroid, which is licensed under the GNU
+Elsewhere is a derivative of Extendroid, which is licensed under the GNU
 General Public License v3.0 without an "or any later version" option, so
-Hinter carries the same terms.
+Elsewhere carries the same terms.
 
 See the LICENSE file for the full text of the GNU General Public License v3.
 
 Upstream Attribution
 --------------------
-Hinter originated as a heavily rewritten derivative of Extendroid
+Elsewhere originated as a heavily rewritten derivative of Extendroid
 (https://github.com/legendsayantan/Extendroid), originally created by
 legendsayantan (Sayantan Paul) and licensed under the GNU General Public
 License v3.0.
@@ -23,8 +23,8 @@ Portions Copyright (C) 2025-2026 Sayantan Paul (legendsayantan).
 
 Modification notice
 -------------------
-Hinter is a modified version of Extendroid. It was forked in December 2026
-and has been changed substantially since then; every change is recorded in
-this repository's git history. Core low-level virtual display and
-activity-routing helpers retain the original author attribution
+Elsewhere is a modified version of Extendroid. It was forked in December 2026
+and has been changed substantially since then; changes since version 1.6.0
+are recorded in this repository's git history. Core low-level virtual display
+and activity-routing helpers retain the original author attribution
 (@author legendsayantan) in their source files.
