@@ -37,8 +37,8 @@ android {
         applicationId = "dev.grumb13.elsewhere"
         minSdk = 29
         targetSdk = 37
-        versionCode = 116
-        versionName = "2.2.0"
+        versionCode = 117
+        versionName = "2.2.1"
 
         resValue("string", "app_name", "Elsewhere")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -95,7 +95,7 @@ android {
         create("lab") {
             initWith(getByName("release"))
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-cleanup-1"
+            versionNameSuffix = "-stability-lab"
             resValue("string", "app_name", "Elsewhere Hybrid")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
@@ -129,7 +129,11 @@ android {
 // Every lab build given to a phone needs a higher number than the last: Shizuku only replaces the
 // helper process (RootService) when the number changes.
 androidComponents {
-    onVariants(selector().withBuildType("lab")) { v -> v.outputs.forEach { it.versionCode.set(115) } }
+    val releaseCode = requireNotNull(android.defaultConfig.versionCode)
+    val labCode = providers.gradleProperty("labVersionCode").map { it.toInt() }.orElse(releaseCode + 1)
+    onVariants(selector().withBuildType("lab")) { v ->
+        v.outputs.forEach { it.versionCode.set(labCode.map { code -> require(code > releaseCode); code }) }
+    }
 }
 
 val buildLabReader by tasks.registering(Exec::class) {

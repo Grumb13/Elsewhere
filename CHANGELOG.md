@@ -2,6 +2,15 @@
 
 All notable changes to **Elsewhere** (formerly Hinter) are documented in this file.
 
+## [2.2.1] (117) — 2027-01-02
+
+- **Awake:** the moon button under the panel is now green in every theme while Awake is on. It used the theme accent before, which could be white or a muted colour.
+- **Recovery:** FPS limits and muted audio are restored more carefully after an interrupted or uncertain Android command. A game mode chosen outside Elsewhere is not overwritten.
+- **Turning the bubble off:** Home shows when the bubble is stopping and ignores extra taps until it is done. Tap-position logging is withdrawn at once.
+- **Screenshots and logs:** one screenshot is taken at a time, and a capture already accepted is still saved when the panel closes. A failed save no longer leaves an unfinished file behind.
+- **Logs page:** an empty or invalid number of days disables Export and Clear instead of reusing the last value. 0 days only clears all logs. Clearing older logs keeps newer and unreadable entries.
+- **Settings:** added a switch for measuring hitches in the panel, off by default, and a Ko-fi link.
+
 ## [2.2.0] (116) — 2027-01-01
 
 - **Refined AMOLED:** the app follows Android’s light or dark theme independently of the floating panel. Dark mode uses a black background, neutral cards and softer green accents.
